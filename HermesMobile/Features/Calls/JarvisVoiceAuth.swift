@@ -67,8 +67,26 @@ final class JarvisVoiceAuth {
         return try await task.value
     }
 
+    /// A new token even though the stored one has not expired: the host refused it (`/voice/token` 401).
+    func renewedAccessToken() async throws -> String {
+        if let tokens = Self.load(), let refreshed = try? await refresh(tokens.refresh) {
+            return refreshed.access
+        }
+        return try await mint().access
+    }
+
     /// The current token without any network, for best-effort requests.
     var cachedAccessToken: String? { Self.load()?.access }
+
+    /// What the Keychain answers for the stored tokens: `errSecInteractionNotAllowed` before the
+    /// first unlock after a reboot, when nothing readable "after first unlock" can be read.
+    static func storedTokensStatus() -> OSStatus {
+        var query = query
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        return SecItemCopyMatching(query as CFDictionary, &out)
+    }
 
     /// Forget the tokens, on sign-out.
     func reset() {

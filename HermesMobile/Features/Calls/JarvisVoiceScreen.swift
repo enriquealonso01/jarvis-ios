@@ -56,6 +56,7 @@ enum JarvisVoicePhase: Equatable {
 struct JarvisVoiceScreen: View {
     @ObservedObject private var manager = CallManager.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var approvals = JarvisApprovalsStore.shared
 
     #if DEBUG
     /// Debug-only Aura demo (Maestro screenshots, Reduce Motion check): each tap of the demo
@@ -94,6 +95,16 @@ struct JarvisVoiceScreen: View {
         if demoStep > 0 { return false }
         #endif
         return manager.isMuted && phase.isLive
+    }
+
+    /// A LiveKit call's screen carries JARVIS's pending decisions (Approve / Deny), read every 5 s,
+    /// so a tap JARVIS files during the call is answered without leaving it.
+    private var showsCallApprovals: Bool {
+        JarvisCallMediaFlag.current?.media == .livekit && manager.activeCallUUID != nil && phase.isLive
+    }
+
+    private var callDecisions: [JarvisApproval] {
+        approvals.pending.filter { $0.kind == .decision }
     }
 
     var body: some View {
@@ -143,6 +154,18 @@ struct JarvisVoiceScreen: View {
                 .frame(maxWidth: 320)
                 .padding(.top, 8)
                 .lineLimit(6)
+            if showsCallApprovals, !callDecisions.isEmpty {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        ForEach(callDecisions) { item in
+                            JarvisApprovalCard(item: item, store: approvals, server: JarvisServer.address)
+                        }
+                    }
+                }
+                .frame(maxHeight: 260)
+                .padding(.top, 16)
+                .accessibilityIdentifier("voice.approvals")
+            }
             Spacer(minLength: 12)
             controls
         }
@@ -152,6 +175,10 @@ struct JarvisVoiceScreen: View {
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice.screen")
+        .task(id: showsCallApprovals) {
+            guard showsCallApprovals else { return }
+            await approvals.watchDuringCall()
+        }
         #if DEBUG
         .onReceive(demoTicker) { _ in
             // A speaking-like level for the demo: bursts of syllables.

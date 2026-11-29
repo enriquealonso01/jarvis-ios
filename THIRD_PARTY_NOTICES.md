@@ -20,6 +20,14 @@ Tailwind build when it loads it (see `JarvisDocumentKit.tailwind`). Their licens
 - Lucide 1.56.0, Copyright Lucide Contributors, ISC License, with parts from Feather, MIT License
   (https://github.com/lucide-icons/lucide).
 
+## LiveKit Swift SDK
+
+JARVIS calls over LiveKit (`HermesMobile/Features/Calls/LiveKitCallClient.swift`) use the LiveKit
+Swift SDK 2.20.1 (https://github.com/livekit/client-sdk-swift) and the two binaries it pins,
+`LiveKitWebRTC` 150.7871.08 (https://github.com/livekit/webrtc-xcframework, WebRTC's BSD
+license) and `LiveKitFFI` 0.13.4 (https://github.com/livekit/livekit-ffi-xcframework), Copyright
+LiveKit, Inc., Apache License, Version 2.0 (text below).
+
 ## LiveKit Agents UI: AgentAudioVisualizerAura
 
 The voice screen's Aura visualizer (`HermesMobile/Features/Calls/JarvisAuraVisualizer.swift`) is a

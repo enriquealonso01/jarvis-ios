@@ -100,6 +100,20 @@ final class JarvisApprovalsStore {
         }
     }
 
+    /// While a LiveKit call is up the voice screen reads every 5 seconds, so a tap JARVIS files
+    /// during the call can be answered without leaving it.
+    static let callPollInterval: Duration = .seconds(5)
+
+    /// Reads now, then every 5 seconds until cancelled: the voice screen's `.task` during a call.
+    func watchDuringCall() async {
+        await refresh()
+        while !Task.isCancelled {
+            try? await Task.sleep(for: Self.callPollInterval)
+            guard !Task.isCancelled else { return }
+            await refresh()
+        }
+    }
+
     private func load() async {
         do {
             apply(try await api.list())

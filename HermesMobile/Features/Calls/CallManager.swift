@@ -34,7 +34,14 @@ final class CallManager: NSObject, ObservableObject {
 
     private var callController: CXCallController?
     private var provider: CXProvider?
-    private var webRTC: WebRTCClient?
+    /// The live call's media: `WebRTCClient` or `LiveKitCallClient`, whichever this launch uses
+    /// (`JarvisCallMediaFlag`).
+    private var media: (any CallMediaClient)?
+    /// CallKit activated the call's audio (didActivate) and has not taken it back. The LiveKit
+    /// path's 3 s start deadline reads it.
+    private var isCallAudioActive = false
+    /// The "Unlock once, sir." line of a call answered before the first unlock, while it plays.
+    private var localLine: JarvisLocalLine?
     /// lastPayload of the call currently being answered (read before WebRTC connect)
     private(set) var pendingAnswerPayload: VoIPPayload?
     /// Call-log bookkeeping for the live call (entry id + wall-clock start).
@@ -76,7 +83,7 @@ final class CallManager: NSObject, ObservableObject {
 
     func toggleMuteFromInChat() {
         isCallMuted.toggle()
-        webRTC?.setMuted(isCallMuted)
+        media?.setMuted(isCallMuted)
         if let uuid = activeCallUUID {
             callController?.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: isCallMuted))) { _ in }
         }
@@ -154,6 +161,7 @@ final class CallManager: NSObject, ObservableObject {
         update.supportsHolding = true
 
         lastPayload = p
+        refreshProviderConfigurationForLiveKit()
         // Post-end redelivery guard: a push for a call that JUST ended (in any
         // direction) must not ring the phone again — whether we're idle OR in
         // the middle of another call. Apple still requires every VoIP push to
@@ -212,6 +220,7 @@ final class CallManager: NSObject, ObservableObject {
         // the fresh WebRTCClient's mic track at connect time).
         isCallMuted = false
         isCallHeld = false
+        isCallAudioActive = false
         // Persistent log: record the incoming call even if it's never answered
         // (PushKit may wake us while killed; this is the only trace it happened).
         // Outcome is stamped later: "answered" on connect, "missed" on decline.
@@ -252,7 +261,9 @@ final class CallManager: NSObject, ObservableObject {
             gatewayWS: "/voice-gw",
             scheduledBy: "ios-app-direct")
         logEntryID = CallLogStore.shared.add(reason: "JARVIS call (from iOS app)", outgoing: true)
+        isCallAudioActive = false
         setupCallUI()
+        refreshProviderConfigurationForLiveKit()
         callState = "dialing"
         let handle = CXHandle(type: .generic, value: "JARVIS")
         let start = CXStartCallAction(call: uuid, handle: handle)
@@ -272,6 +283,15 @@ final class CallManager: NSObject, ObservableObject {
     /// Shared CallKit UI setup (provider + controller) for both directions.
     private func setupCallUI() {
         guard provider == nil else { return }
+        let prov = CXProvider(configuration: Self.providerConfiguration())
+        // Xcode 26 SDK: CXProvider.delegate became ObjC-direct and is no
+        // longer visible to Swift — setDelegate(_:queue:) is the exposed API.
+        prov.setDelegate(self, queue: nil)
+        provider = prov
+        callController = CXCallController()
+    }
+
+    private static func providerConfiguration() -> CXProviderConfiguration {
         let config = CXProviderConfiguration(localizedName: "JARVIS")
         config.supportsVideo = false
         config.maximumCallsPerCallGroup = 1
@@ -280,12 +300,14 @@ final class CallManager: NSObject, ObservableObject {
         // WhatsApp behavior: ending a JARVIS call should NOT populate the
         // Phone app's Recents list with fake "cellular" entries.
         config.includesCallsInRecents = false
-        let prov = CXProvider(configuration: config)
-        // Xcode 26 SDK: CXProvider.delegate became ObjC-direct and is no
-        // longer visible to Swift — setDelegate(_:queue:) is the exposed API.
-        prov.setDelegate(self, queue: nil)
-        provider = prov
-        callController = CXCallController()
+        return config
+    }
+
+    /// LiveKit path (design 4.7): the provider's configuration is set again before every report or
+    /// start, against an iOS 27 report of didActivate never firing. The WebRTC path keeps its order.
+    private func refreshProviderConfigurationForLiveKit() {
+        guard JarvisCallMediaFlag.current?.media == .livekit, let provider else { return }
+        provider.configuration = Self.providerConfiguration()
     }
 
     // MARK: Answer / end (driven by CXProviderDelegate)
@@ -322,7 +344,7 @@ final class CallManager: NSObject, ObservableObject {
             let value = Double(level)
             Task { @MainActor in self?.remoteAudioLevel = value }
         }
-        webRTC = client
+        media = client
         // Re-apply the live call's native-screen mute/hold to this fresh
         // client's mic track (state can flip while media is still connecting).
         client.setMuted(isCallMuted)
@@ -335,7 +357,7 @@ final class CallManager: NSObject, ObservableObject {
             try await client.waitUntilConnected(timeout: 15)
         } catch {
             client.hangup()
-            webRTC = nil
+            media = nil
             remoteAudioLevel = 0
             throw error
         }
@@ -346,18 +368,19 @@ final class CallManager: NSObject, ObservableObject {
 
     /// ICE reached a terminal failed/closed/disconnected state without ever
     /// connecting: surface the failure, stamp the log, tear the call down.
-    private func handleConnectionFailure(_ why: String) {
+    private func handleConnectionFailure(_ why: String, outcome: String = "failed") {
         guard activeCallUUID != nil else { return } // already ended/hangup path
         guard !callState.hasPrefix("failed") else { return }
         callState = "failed: \(why)"
         JarvisClientLog.record("call", "call failed: \(why)")
-        CallLogStore.shared.finish(id: logEntryID, outcome: "failed")
+        CallLogStore.shared.finish(id: logEntryID, outcome: outcome)
         logEntryID = nil
         callStart = nil
         CallHaptics.error()
         if let uuid = activeCallUUID { provider?.reportCall(with: uuid, endedAt: Date(), reason: .failed) }
-        webRTC?.hangup()
-        webRTC = nil
+        media?.hangup()
+        media = nil
+        localLine = nil
         remoteAudioLevel = 0
         // Same post-end redelivery memory for the failure path.
         if let p = pendingAnswerPayload { recentlyEndedCallIDs[p.callID] = Date() }
@@ -436,8 +459,9 @@ final class CallManager: NSObject, ObservableObject {
         logEntryID = nil
         callStart = nil
         if let uuid = activeCallUUID { provider?.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded) }
-        webRTC?.hangup()
-        webRTC = nil
+        media?.hangup()
+        media = nil
+        localLine = nil
         remoteAudioLevel = 0
         // Remember this call_id so a late APNs re-delivery can't ring again.
         if let p = pendingAnswerPayload { recentlyEndedCallIDs[p.callID] = Date() }
@@ -554,6 +578,10 @@ extension CallManager: CXProviderDelegate {
         // nonisolated func (cannot await), and blocking it would only
         // delay CallKit — fulfill() already happened above.
         Task { @MainActor in
+            if await JarvisCallMediaFlag.resolve().media == .livekit {
+                await self.answerLiveKit()
+                return
+            }
             if !WebRTCClient.isAudioSessionConfigured {
                 print("[CallManager] answer path: waiting for didActivate before connect")
                 let deadline = Date().addingTimeInterval(10)
@@ -579,6 +607,10 @@ extension CallManager: CXProviderDelegate {
         nonisolated(unsafe) let startAction = action
         nonisolated(unsafe) let startProvider = provider
         Task { @MainActor in
+            if await JarvisCallMediaFlag.resolve().media == .livekit {
+                self.startLiveKit(startAction, provider: startProvider)
+                return
+            }
             do {
                 // CallKit contract: report outgoing-connected AT REAL CONNECT
                 // TIME. Reporting Date() here (before media exists) started the
@@ -622,7 +654,7 @@ extension CallManager: CXProviderDelegate {
         let muted = action.isMuted
         Task { @MainActor in
             self.isCallMuted = muted
-            self.webRTC?.setMuted(muted)
+            self.media?.setMuted(muted)
             muteAction.fulfill()
         }
     }
@@ -636,7 +668,7 @@ extension CallManager: CXProviderDelegate {
         let onHold = action.isOnHold
         Task { @MainActor in
             self.isCallHeld = onHold
-            self.webRTC?.setHeld(onHold)
+            self.media?.setHeld(onHold)
             heldAction.fulfill()
         }
     }
@@ -680,9 +712,29 @@ extension CallManager: CXProviderDelegate {
         // Interruption recovery: on re-activation after a Siri/cellular-call
         // interruption, re-assert the mute/hold gate on the mic track (the
         // audio unit restarts enabled by default). State read on MainActor.
-        WebRTCClient.activateAudioSession(activatedSession)
+        switch JarvisCallMediaFlag.current?.media {
+        case .webrtc?:
+            WebRTCClient.activateAudioSession(activatedSession)
+        case .livekit?:
+            // The same session and options; then the LiveKit engine may start (the SDK never
+            // configures the session itself, see LiveKitCallClient.prepareAtLaunch).
+            WebRTCClient.configureCallAudioSession(activatedSession)
+            LiveKitCallClient.audioSessionDidActivate()
+        case nil:
+            // A push that woke the app within the launch read: the session now, the stack's part
+            // once the flag is known.
+            WebRTCClient.configureCallAudioSession(activatedSession)
+            Task {
+                if await JarvisCallMediaFlag.resolve().media == .livekit {
+                    LiveKitCallClient.audioSessionDidActivate()
+                } else {
+                    WebRTCClient.enableAudioUnit()
+                }
+            }
+        }
         Task { @MainActor in
-            guard let rtc = self.webRTC else { return }
+            self.isCallAudioActive = true
+            guard let rtc = self.media else { return }
             rtc.setMuted(rtc.isMuted)
             rtc.setHeld(rtc.isHeld)
             // Keep the toggle's state in sync with whatever the session was
@@ -693,7 +745,120 @@ extension CallManager: CXProviderDelegate {
     }
 
     nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+        if JarvisCallMediaFlag.current?.media == .livekit { LiveKitCallClient.audioSessionDidDeactivate() }
         WebRTCClient.deactivateAudioSession(audioSession)
+        Task { @MainActor in self.isCallAudioActive = false }
+    }
+}
+
+// MARK: - LiveKit path (design 4.7)
+
+extension CallManager: LiveKitCallClientDelegate {
+    /// Outgoing: the start action is fulfilled and the call reported connecting at once (CallKit
+    /// activates audio only after the fulfil), "connected" when the agent answers; no didActivate
+    /// within 3 s ends the call.
+    fileprivate func startLiveKit(_ action: CXStartCallAction, provider: CXProvider) {
+        let uuid = action.callUUID
+        refreshProviderConfigurationForLiveKit()
+        action.fulfill()
+        refreshProviderConfigurationForLiveKit()
+        provider.reportOutgoingCall(with: uuid, startedConnectingAt: Date())
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard self.activeCallUUID == uuid, !self.isCallAudioActive else { return }
+            self.handleConnectionFailure("The iPhone didn't start the call's audio.")
+        }
+        Task {
+            do {
+                try await self.connectLiveKit()
+                guard self.activeCallUUID == uuid, self.callState.hasPrefix("active") else { return }
+                self.refreshProviderConfigurationForLiveKit()
+                provider.reportOutgoingCall(with: uuid, connectedAt: Date())
+            } catch {
+                guard self.activeCallUUID == uuid else { return }
+                self.handleConnectionFailure(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Incoming, after the answer was fulfilled: the room is asked for with the push's reason. Before
+    /// the first unlock after a reboot the Bearer can't be read: JARVIS's line says so, then the call ends.
+    fileprivate func answerLiveKit() async {
+        guard let uuid = activeCallUUID else { return }
+        if JarvisCallBearerGate.decide(keychainStatus: JarvisVoiceAuth.storedTokensStatus()) == .unlockFirst {
+            let deadline = Date().addingTimeInterval(10)
+            while !isCallAudioActive, activeCallUUID == uuid, Date() < deadline {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard activeCallUUID == uuid else { return }
+            let line = JarvisLocalLine()
+            localLine = line
+            line.speak("Unlock once, sir.") { [weak self] in
+                guard let self, self.activeCallUUID == uuid else { return }
+                self.handleConnectionFailure("Unlock your iPhone once after a restart, then JARVIS can call.",
+                                             outcome: "failed: locked since restart")
+            }
+            return
+        }
+        do {
+            try await connectLiveKit()
+        } catch {
+            guard activeCallUUID == uuid else { return }
+            handleConnectionFailure(error.localizedDescription)
+        }
+    }
+
+    /// Joins the call's room (`LiveKitCallClient.start`); returns once the agent answered.
+    private func connectLiveKit() async throws {
+        guard let payload = pendingAnswerPayload else { return }
+        callState = "connecting"
+        callStart = Date()
+        guard await WebRTCClient.ensureMicrophonePermission() else { throw WebRTCClient.CallError.microphoneDenied }
+        let client = LiveKitCallClient(config: await JarvisCallMediaFlag.resolve())
+        client.delegate = self
+        client.setMuted(isCallMuted)
+        client.setHeld(isCallHeld)
+        media = client
+        do {
+            try await client.start(reason: payload.reason)
+        } catch {
+            client.hangup()
+            if media === client { media = nil }
+            remoteAudioLevel = 0
+            throw error
+        }
+        guard media === client else { return } // ended while connecting
+        callState = client.liveCallState ?? "active"
+        sessionInfo = "connected · livekit"
+        CallLogStore.shared.finish(id: logEntryID, outcome: "answered")
+        CallHaptics.success()
+    }
+
+    func liveKitCall(_ client: LiveKitCallClient, didChangeCallState callState: String) {
+        guard media === client, self.callState.hasPrefix("active") else { return }
+        self.callState = callState
+    }
+
+    func liveKitCall(_ client: LiveKitCallClient, didTranscribe line: String) {
+        guard media === client else { return }
+        lastTranscript = line
+    }
+
+    func liveKitCall(_ client: LiveKitCallClient, didMeasureAgentLevel level: Double) {
+        guard media === client else { return }
+        remoteAudioLevel = level
+    }
+
+    /// The agent hung up (goodbye, "stop") or the room closed: an answered call ends with its
+    /// duration, one still connecting fails with the reason.
+    func liveKitCall(_ client: LiveKitCallClient, didEnd reason: String) {
+        guard media === client else { return }
+        JarvisClientLog.record("call", "LiveKit call ended by the room: \(reason)")
+        if callState.hasPrefix("active") {
+            endActiveCall()
+        } else {
+            handleConnectionFailure(reason)
+        }
     }
 }
 
