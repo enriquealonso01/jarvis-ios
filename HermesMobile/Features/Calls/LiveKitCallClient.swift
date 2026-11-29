@@ -68,9 +68,10 @@ final class LiveKitCallClient: CallMediaClient {
         meter = AgentLevelMeter()
         room = Room(delegate: observer)
         observer.client = self
-        meter.onLevel = { [weak self] level in
+        // The observer's weak reference reaches this client from the audio thread.
+        meter.onLevel = { level in
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.agentLevelMeasured(level) }
+                MainActor.assumeIsolated { observer.client?.agentLevelMeasured(level) }
             }
         }
     }
@@ -212,7 +213,7 @@ final class LiveKitCallClient: CallMediaClient {
         delegate?.liveKitCall(self, didTranscribe: transcript.add(chunk: chunk, segmentID: segment, streamID: stream))
     }
 
-    private func agentLevelMeasured(_ level: Double) {
+    fileprivate func agentLevelMeasured(_ level: Double) {
         guard !isClosed else { return }
         delegate?.liveKitCall(self, didMeasureAgentLevel: level)
     }

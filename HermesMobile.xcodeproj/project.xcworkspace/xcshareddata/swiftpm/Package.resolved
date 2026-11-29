@@ -106,7 +106,7 @@
       "location" : "https://github.com/livekit/webrtc-xcframework.git",
       "state" : {
         "revision" : "b34647c69f8f048d5ed1df3ddcb478f346621653",
-        "version" : "150.7871.08"
+        "version" : "150.7871.8"
       }
     }
   ],
