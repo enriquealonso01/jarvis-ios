@@ -71,6 +71,10 @@
 		1A2B3C4D5E6F700000000007 /* Highlightr in Frameworks */ = {isa = PBXBuildFile; productRef = 1A2B3C4D5E6F700000000097 /* Highlightr */; };
 		1A2B3C4D5E6F700000000008 /* KeychainAccess in Frameworks */ = {isa = PBXBuildFile; productRef = 1A2B3C4D5E6F700000000098 /* KeychainAccess */; };
 		7EB4C0000000000000000008 /* WebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = 7EB4C0000000000000000098 /* WebRTC */; };
+		4C4B00000000000000000008 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4C4B00000000000000000098 /* LiveKit */; };
+		4C4B00000000000000000002 /* CallMediaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4B00000000000000000001 /* CallMediaClient.swift */; };
+		4C4B00000000000000000004 /* LiveKitCallClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4B00000000000000000003 /* LiveKitCallClient.swift */; };
+		4C4B00000000000000000006 /* JarvisCallMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4B00000000000000000005 /* JarvisCallMediaTests.swift */; };
 		5417A7400000000000000092 /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 5417A7400000000000000091 /* SwiftMath */; };
 		1A2B3C4D5E6F7000000000A0 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7000000000B0 /* KeychainStore.swift */; };
 		1A2B3C4D5E6F7000000000A1 /* AuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2B3C4D5E6F7000000000B1 /* AuthManager.swift */; };
@@ -1298,6 +1302,9 @@
 		7A4217B2D8A853DF6A115DA2 /* JarvisVoiceAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVoiceAuth.swift; sourceTree = "<group>"; };
 		1344A9C7F3B9612C941C4133 /* WebRTCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebRTCClient.swift; sourceTree = "<group>"; };
 		505D71E8E8F417F68FF621F8 /* CallManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallManager.swift; sourceTree = "<group>"; };
+		4C4B00000000000000000001 /* CallMediaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallMediaClient.swift; sourceTree = "<group>"; };
+		4C4B00000000000000000003 /* LiveKitCallClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveKitCallClient.swift; sourceTree = "<group>"; };
+		4C4B00000000000000000005 /* JarvisCallMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisCallMediaTests.swift; sourceTree = "<group>"; };
 		5099445758FC386999C4A641 /* CallLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLogStore.swift; sourceTree = "<group>"; };
 		121CCC40E57CCDB82BE91102 /* CallsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallsView.swift; sourceTree = "<group>"; };
 		81D3017773C6ACBE0508328D /* JarvisVoiceScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVoiceScreen.swift; sourceTree = "<group>"; };
@@ -1348,6 +1355,7 @@
 				1A2B3C4D5E6F700000000007 /* Highlightr in Frameworks */,
 				1A2B3C4D5E6F700000000008 /* KeychainAccess in Frameworks */,
 				7EB4C0000000000000000008 /* WebRTC in Frameworks */,
+				4C4B00000000000000000008 /* LiveKit in Frameworks */,
 				5417A7400000000000000092 /* SwiftMath in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1456,6 +1464,7 @@
 				5883B5E758A7612AB74148ED /* JarvisFilesTests.swift */,
 				91E0713F23A62523531A2E41 /* JarvisDocumentsTests.swift */,
 				37D1AE2541DAEC13CAA2D7EA /* JarvisApprovalsTests.swift */,
+				4C4B00000000000000000005 /* JarvisCallMediaTests.swift */,
 				AA1685E4A514A299D624BED4 /* ChatPDFExportTests.swift */,
 				B48200000000000000000007 /* BotProfileEditorTests.swift */,
 				B48200000000000000000035 /* BotLifecycleTests.swift */,
@@ -2273,6 +2282,8 @@
 				505D71E8E8F417F68FF621F8 /* CallManager.swift */,
 				1344A9C7F3B9612C941C4133 /* WebRTCClient.swift */,
 				7A4217B2D8A853DF6A115DA2 /* JarvisVoiceAuth.swift */,
+				4C4B00000000000000000001 /* CallMediaClient.swift */,
+				4C4B00000000000000000003 /* LiveKitCallClient.swift */,
 			);
 			path = Calls;
 			sourceTree = "<group>";
@@ -2366,6 +2377,7 @@
 				1A2B3C4D5E6F700000000098 /* KeychainAccess */,
 				5417A7400000000000000091 /* SwiftMath */,
 				7EB4C0000000000000000098 /* WebRTC */,
+				4C4B00000000000000000098 /* LiveKit */,
 			);
 			productName = HermesMobile;
 			productReference = 1A2B3C4D5E6F700000000010 /* HermesMobile.app */;
@@ -2503,6 +2515,7 @@
 				1A2B3C4D5E6F700000000093 /* XCRemoteSwiftPackageReference "Highlightr" */,
 				1A2B3C4D5E6F700000000099 /* XCRemoteSwiftPackageReference "KeychainAccess" */,
 				7EB4C0000000000000000099 /* XCRemoteSwiftPackageReference "WebRTC" */,
+				4C4B00000000000000000099 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
 				5417A7400000000000000090 /* XCRemoteSwiftPackageReference "SwiftMath" */,
 			);
 			productRefGroup = 1A2B3C4D5E6F700000000032 /* Products */;
@@ -2595,6 +2608,8 @@
 				ABBBCBD884874768A27C79D1 /* CallManager.swift in Sources */,
 				504955B59FF4C26CEF099DCD /* WebRTCClient.swift in Sources */,
 				D358957A66E730AD990FFDC3 /* JarvisVoiceAuth.swift in Sources */,
+				4C4B00000000000000000002 /* CallMediaClient.swift in Sources */,
+				4C4B00000000000000000004 /* LiveKitCallClient.swift in Sources */,
 				245D164927B0F84D51C98259 /* JarvisServer.swift in Sources */,
 				4407997CDCBD434FFB012BB8 /* JarvisBrand.swift in Sources */,
 				34C24AA7BCF93FF795ABA446 /* JarvisSignInView.swift in Sources */,
@@ -2978,6 +2993,7 @@
 				C80F1E6C44BFF736CDC8FFCD /* JarvisFilesTests.swift in Sources */,
 				29CC006973911AF2BDDBEC80 /* JarvisDocumentsTests.swift in Sources */,
 				2EE380EF41347C5F37AC9F39 /* JarvisApprovalsTests.swift in Sources */,
+				4C4B00000000000000000006 /* JarvisCallMediaTests.swift in Sources */,
 				36413DDE3EABAE7C1BD149DC /* ChatPDFExportTests.swift in Sources */,
 				A4790000000000000000E006 /* PushRegistrationTests.swift in Sources */,
 				B48200000000000000000008 /* BotProfileEditorTests.swift in Sources */,
@@ -3763,6 +3779,14 @@
 				version = 130.0.0;
 			};
 		};
+		4C4B00000000000000000099 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/livekit/client-sdk-swift.git";
+			requirement = {
+				kind = exactVersion;
+				version = 2.20.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -3805,6 +3829,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7EB4C0000000000000000099 /* XCRemoteSwiftPackageReference "WebRTC" */;
 			productName = WebRTC;
+		};
+		4C4B00000000000000000098 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4C4B00000000000000000099 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

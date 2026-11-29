@@ -107,7 +107,15 @@ final class WebRTCClient: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDel
     }
 
 
+    /// CallKit's didActivate on the WebRTC path: the call's audio session, then this stack's audio unit.
     static func activateAudioSession(_ session: AVAudioSession) {
+        configureCallAudioSession(session)
+        enableAudioUnit()
+    }
+
+    /// The call's AVAudioSession, the same for both call media stacks (`CallMediaClient`): category,
+    /// options, speaker pick and route observation. Touches no WebRTC framework.
+    static func configureCallAudioSession(_ session: AVAudioSession) {
         activeAudioSession = session
         isAudioSessionConfigured = true
         // Re-assert the FULL category (not just mode): CallKit hands us its own
@@ -132,6 +140,10 @@ final class WebRTCClient: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDel
             try? session.overrideOutputAudioPort(enabled ? .speaker : .none)
         }
         startRouteObservation()
+    }
+
+    /// stasel's RTCAudioSession, WebRTC path only.
+    static func enableAudioUnit() {
         // useManualAudio must be configured BEFORE the audio unit starts; with
         // manual audio the unit only starts on audioSessionDidActivate — which
         // can fire BEFORE connect() creates the track (fast-fulfill answer),

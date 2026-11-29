@@ -20,7 +20,9 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
         UNUserNotificationCenter.current().delegate = self
         MainActor.assumeIsolated {
             PushRegistrar.shared?.refreshOnLaunch()
-            // JARVIS calls: PushKit VoIP registration (CallManager reports every push to CallKit).
+            // JARVIS calls: which media stack this launch uses (`/voice/config`, 3 s), then PushKit
+            // VoIP registration (CallManager reports every push to CallKit).
+            JarvisCallMediaFlag.loadAtLaunch()
             CallManager.shared.registerVoIP()
         }
         return true
