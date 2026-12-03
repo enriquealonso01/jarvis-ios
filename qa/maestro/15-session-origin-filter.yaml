@@ -1,0 +1,110 @@
+appId: com.enriquecodes.jarvis
+# The Sessions list's origin filter and sections. 1. The list opens on App: a
+# chat started here is listed under it. 2. While that chat's turn waits on the
+# stub host's approval, its row leads the list under Active now. 3. Calls and
+# Signal hold none of the app's chats, and say what they are for; back on App
+# the row is there again. A chip is found by its identifier
+# (sessions.filter.<origin>), a section's title by sessions.group.<kind>.
+name: 15 sessions origin filter opens on the app chats
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Settings
+    timeout: 30000
+# New Session stays disabled while the list still shows cached rows after launch,
+# so try again until the chat opens.
+- retry:
+    maxRetries: 3
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - tapOn: New Session
+      # Once a project lane names a folder, New Session asks where; General is the default.
+      - tapOn:
+          text: General
+          optional: true
+      - extendedWaitUntil:
+          visible: Ask anything.*
+          timeout: 10000
+- tapOn: Ask anything.*
+- inputText: Origin filter QA fifteen
+- tapOn:
+    text: Send
+    optional: true
+- tapOn:
+    text: Not now
+    optional: true
+# Out by the system edge-back swipe, as journey 14 leaves a chat.
+- retry:
+    maxRetries: 3
+    commands:
+      - swipe:
+          start: 0%,50%
+          end: 75%,50%
+      - extendedWaitUntil:
+          visible: New Session
+          timeout: 5000
+- extendedWaitUntil:
+    notVisible: Ask anything.*
+    timeout: 5000
+# 1. The filter sits under the Sessions title with App selected, and the new
+# chat is one of its rows.
+- scrollUntilVisible:
+    element:
+      id: sessions.filter.app
+    direction: DOWN
+- extendedWaitUntil:
+    visible: Origin filter QA fifteen.*
+    timeout: 30000
+- takeScreenshot: 15-app-filter
+# 2. The turn waits for the stub host's approval, so the row is under Active now.
+- extendedWaitUntil:
+    visible:
+      id: sessions.group.active
+    timeout: 20000
+- takeScreenshot: 15-active-now
+# 3. Calls and Signal list none of the app's chats.
+- tapOn:
+    id: sessions.filter.call
+- extendedWaitUntil:
+    visible: No calls yet.*
+    timeout: 10000
+- assertNotVisible: Origin filter QA fifteen.*
+- takeScreenshot: 15-calls-filter
+- tapOn:
+    id: sessions.filter.signal
+- extendedWaitUntil:
+    visible: No Signal threads.*
+    timeout: 10000
+- assertNotVisible: Origin filter QA fifteen.*
+- tapOn:
+    id: sessions.filter.app
+- extendedWaitUntil:
+    visible: Origin filter QA fifteen.*
+    timeout: 10000
+# Settle the turn, so the journeys after this one start from a quiet list.
+- tapOn: Origin filter QA fifteen.*
+- extendedWaitUntil:
+    visible: Allow once
+    timeout: 60000
+    optional: true
+- tapOn:
+    text: Allow once
+    optional: true
+- extendedWaitUntil:
+    visible: The command returned.*
+    timeout: 60000
+- retry:
+    maxRetries: 3
+    commands:
+      - swipe:
+          start: 0%,50%
+          end: 75%,50%
+      - extendedWaitUntil:
+          visible: New Session
+          timeout: 5000
+- extendedWaitUntil:
+    notVisible: Origin filter QA fifteen.*(Working|Waiting for approval|Needs input).*
+    timeout: 10000
+- takeScreenshot: 15-settled

@@ -16,3 +16,4 @@ executionOrder:
     - 11 plan strip stays pinned between turns
     - 12 first send loading row shows immediately
     - 14 session list reacts at once
+    - 15 sessions origin filter opens on the app chats

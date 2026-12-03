@@ -34,17 +34,23 @@ ROUTE_BIN = os.environ.get("BRIDGE_ROUTE_BIN", "/usr/local/bin/jarvis-route")
 ROUTE_TIMEOUT_S = float(os.environ.get("BRIDGE_ROUTE_TIMEOUT_S", "12"))
 
 
+_ENV_WRITE_LOCK = threading.Lock()
+
+
 def _save_env_key(key: str, value: str) -> None:
-    """Persist KEY=value into apns.env (EnvironmentFile + runtime config)."""
-    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
-    lines = []
-    if ENV_PATH.exists():
-        for line in ENV_PATH.read_text().splitlines():
-            if line.split("=", 1)[0].strip() != key:
-                lines.append(line)
-    lines.append(f"{key}={value}")
-    ENV_PATH.write_text("\n".join(lines) + "\n")
-    os.chmod(ENV_PATH, 0o600)
+    """Persist KEY=value into apns.env (EnvironmentFile + runtime config). One writer at a time:
+    the scheduler, the Live Activity watcher and the routes all rewrite this file, and two
+    read-modify-writes that interleave would drop a key (a device token, say)."""
+    with _ENV_WRITE_LOCK:
+        ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+        lines = []
+        if ENV_PATH.exists():
+            for line in ENV_PATH.read_text().splitlines():
+                if line.split("=", 1)[0].strip() != key:
+                    lines.append(line)
+        lines.append(f"{key}={value}")
+        ENV_PATH.write_text("\n".join(lines) + "\n")
+        os.chmod(ENV_PATH, 0o600)
 def _shared_secret() -> str:
     env = os.environ.get("BRIDGE_SHARED_SECRET", "")
     if env:
@@ -238,6 +244,10 @@ def health():
             "push_ok": int(counters.get("push_ok", 0)),
             "push_fail": int(counters.get("push_fail", 0)),
             "scheduled": len(_load_schedule()),
+            # Live Activities the watcher is driving by push, and its last APNs failure
+            # ("" only means nothing failed since the last success).
+            "activities": _activity_count(),
+            "last_activity_push_error": cfg.get("LAST_ACTIVITY_ERROR", ""),
             # Scheduler drop log (1k): how many scheduled calls the bridge has
             # GIVEN UP on are still in the log (ring buffer, capped). 0 means
             # nothing dropped SINCE the log was last cleared — never proof a
@@ -994,3 +1004,686 @@ async def approvals_notify(request: Request, x_bridge_sig: str = Header(default=
     payload = {"aps": aps, "jarvis": {"kind": "approval", "event": event, "id": str(body.get("id") or "")[:16]}}
     pushed = await asyncio.to_thread(_send_alert, payload, "jarvis-approvals-badge" if event == "badge" else "")
     return {"ok": True, "pushed": pushed}
+
+
+# ---------------------------------------------------------------------------
+# Live Activities (2026-12-02). The app draws a chat's Lock Screen / Dynamic Island card itself
+# while it is in front. Once iOS suspends it only a push can change the card, and without one it
+# froze on its last state ("Thinking", forever). The app now hands each activity's push token
+# here, and one watcher thread keeps the card true until the turn ends:
+#   POST /activities/register   APP ONLY: {owner, session_id, token, profile?, title?, started_at?}
+#   POST /activities/retire     APP ONLY: {owner}
+# The app sends the activity's id, the stored session key and the token; the Profile is looked up
+# in the session stores, and an alert names the session by its stored title.
+# What a session is doing comes from the dashboard's own `session.active_list` (the same read the
+# app's Sessions list shows) and, when the session is not listed or the socket is down, from the
+# newest row of the session's messages in the profile's state.db. The pushed `content-state` is the
+# wire shape the app already decodes (`AgentRunActivityAttributes.ContentState`):
+#   {"v": 1, "status": running|waiting|done|failed, "tool"?, "tool_calls"?, "started_at"?, "updated_at"}
+# (`started_at` only when the registration carried one: the app otherwise keeps its own.)
+import math as _math
+import sqlite3 as _sqlite3
+
+ACTIVITIES_PATH = STATE_DIR / "activities.json"
+HERMES_HOME = Path(os.environ.get("BRIDGE_HERMES_HOME", "/root/.hermes"))
+DASH_URL = os.environ.get("BRIDGE_DASH_URL", "http://127.0.0.1:9119").rstrip("/")
+ACTIVITY_TICK_S = 3.0
+# A turn the session store still shows as running, with no row for this long and no live runtime
+# to ask, is unknown: nothing more is pushed and the card's own stale date takes over.
+ACTIVITY_DB_STALE_S = 1800.0
+# Without a live runtime to ask, how long a just-registered activity whose session's newest row
+# is still the PREVIOUS turn's final one counts as running, before the store is believed.
+ACTIVITY_FIRST_ROW_WAIT_S = 120.0
+# A session no store holds yet (a new chat's first row is still to be written) and no live
+# runtime lists: it counts as running this long after its activity registered, then as done.
+ACTIVITY_NO_ROW_WAIT_S = 60.0
+ACTIVITY_HEARTBEAT_S = 240.0
+# A change of tool alone (the status did not move) is pushed at low priority and at most this
+# often: Apple budgets priority-10 Live Activity pushes, and an agent can run a tool a second.
+ACTIVITY_TOOL_GAP_S = 10.0
+ACTIVITY_MAX_AGE_S = 8 * 3600.0     # ActivityKit ends an activity after eight hours
+ACTIVITY_STALE_DATE_S = 900
+ACTIVITY_DISMISS_S = 300
+# A goal continuation or a background job's notice starts the next turn within about two
+# seconds of a turn's end, so the end is pushed only once two ticks in a row saw it.
+ACTIVITY_DONE_TICKS = 2
+ACTIVITY_END_ATTEMPTS = 5
+ACTIVITY_MAX_RECORDS = 32
+ACTIVITY_LINEAGE_HOPS = 8
+
+_ACT_LOCK = threading.RLock()
+_ACT_SESSION_RE = _re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+_ACT_PROFILE_RE = _re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+_ACT_TOKEN_RE = _re.compile(r"[0-9a-f]{64,400}")
+
+
+def _activity_now() -> float:
+    return time.time()
+
+
+def _activities_load() -> dict:
+    try:
+        data = json.loads(ACTIVITIES_PATH.read_text() or "{}")
+    except Exception:  # noqa: BLE001  (no file yet, or an unreadable one: start empty)
+        return {}
+    items = data.get("activities") if isinstance(data, dict) else None
+    out: dict = {}
+    for owner, rec in (items.items() if isinstance(items, dict) else []):
+        if isinstance(rec, dict) and rec.get("token") and rec.get("session_id"):
+            rec["owner"] = owner
+            rec.setdefault("profile", None)
+            out[owner] = rec
+    return out
+
+
+def _activities_save() -> None:
+    """Mirror the records to activities.json (0600, atomic). Best-effort: a failed write costs
+    only the records' survival across a restart. The caller holds `_ACT_LOCK`."""
+    try:
+        ACTIVITIES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ACTIVITIES_PATH.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps({"version": 1, "activities": _ACTIVITIES}, indent=1))
+        os.chmod(tmp, 0o600)
+        tmp.replace(ACTIVITIES_PATH)
+    except Exception as e:  # noqa: BLE001
+        print(f"[bridge] activities: state write failed (non-fatal): {type(e).__name__}: {e}", flush=True)
+
+
+_ACTIVITIES: dict = _activities_load()
+
+
+def _activity_count() -> int:
+    with _ACT_LOCK:
+        return len(_ACTIVITIES)
+
+
+def _activity_body(raw: bytes) -> dict:
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="the body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="the body must be a JSON object")
+    return body
+
+
+def _activity_owner(value) -> str:
+    owner = value.strip() if isinstance(value, str) else ""
+    if not (1 <= len(owner) <= 128) or any(ord(c) < 32 or ord(c) == 127 for c in owner):
+        raise HTTPException(status_code=400, detail="owner must be the activity's id (1 to 128 characters)")
+    return owner
+
+
+def _activity_fields(body: dict, now: float) -> dict:
+    """The validated fields of a registration; 400 with what is wrong otherwise."""
+    owner = _activity_owner(body.get("owner"))
+    session_id = body.get("session_id")
+    if not isinstance(session_id, str) or not _ACT_SESSION_RE.fullmatch(session_id):
+        raise HTTPException(status_code=400, detail="session_id must be the stored session key")
+    # The app's registrar knows the session, not its Profile: absent or empty, it is looked up.
+    profile = body.get("profile")
+    if profile is None or profile == "":
+        profile = None
+    elif not isinstance(profile, str) or not _ACT_PROFILE_RE.fullmatch(profile):
+        raise HTTPException(status_code=400, detail="profile must be a Profile name")
+    token = body.get("token")
+    token = token.strip().lower() if isinstance(token, str) else ""
+    if not _ACT_TOKEN_RE.fullmatch(token):
+        raise HTTPException(status_code=400, detail="token must be the activity's push token as hex")
+    fields = {"owner": owner, "session_id": session_id, "profile": profile, "token": token}
+    # Both optional, and kept only when sent: an alert otherwise names the session by its stored
+    # title, and a start the bridge made up would make the Lock Screen timer jump.
+    title = body.get("title")
+    if title is not None:
+        if not isinstance(title, str):
+            raise HTTPException(status_code=400, detail="title must be text")
+        if title.strip():
+            fields["title"] = _one_line(title)
+    started = body.get("started_at")
+    if started is not None:
+        if isinstance(started, bool) or not isinstance(started, (int, float)) or not _math.isfinite(started) or started <= 0:
+            raise HTTPException(status_code=400, detail="started_at must be unix seconds")
+        fields["started_at"] = min(float(started), now)
+    return fields
+
+
+def _one_line(text, limit: int = 80) -> str:
+    return " ".join(str(text or "").split())[:limit]
+
+
+@app.post("/activities/register")
+async def activities_register(request: Request):
+    raw = await request.body()
+    _require_bearer(request)          # the app only: an activity's token comes from the phone
+    now = _activity_now()
+    fields = _activity_fields(_activity_body(raw), now)
+    owner = fields["owner"]
+    if fields["profile"] is None:
+        with _ACT_LOCK:
+            known = _ACTIVITIES.get(owner) or {}
+        if known.get("session_id") == fields["session_id"] and known.get("profile"):
+            fields["profile"] = known["profile"]
+        else:
+            # None when no store holds the session yet (a new chat's first row is still to be
+            # written): the registration stands, and the watcher looks again on its ticks.
+            fields["profile"] = await asyncio.to_thread(_activity_find_profile, fields["session_id"])
+    with _ACT_LOCK:
+        previous = _ACTIVITIES.get(owner)
+        # One activity per session: a newer one for the same session takes over its pushes.
+        for other in [o for o, r in _ACTIVITIES.items() if o != owner and r.get("session_id") == fields["session_id"]
+                      and (not r.get("profile") or not fields["profile"] or r.get("profile") == fields["profile"])]:
+            del _ACTIVITIES[other]
+        # A re-registration (a rotated token, a key a compression moved) keeps what was sent.
+        rec = dict(previous) if previous else {"registered_at": now, "title": "", "started_at": None}
+        rec.update(fields)
+        rec.update({"fail_count": 0, "retry_at": 0.0})
+        _ACTIVITIES[owner] = rec
+        while len(_ACTIVITIES) > ACTIVITY_MAX_RECORDS:
+            oldest = min(_ACTIVITIES, key=lambda o: float(_ACTIVITIES[o].get("registered_at") or 0))
+            del _ACTIVITIES[oldest]
+        _activities_save()
+    return {"ok": True}
+
+
+@app.post("/activities/retire")
+async def activities_retire(request: Request):
+    raw = await request.body()
+    _require_bearer(request)
+    try:
+        owner = json.loads(raw or b"{}").get("owner")
+    except (ValueError, AttributeError):
+        owner = None
+    with _ACT_LOCK:
+        if isinstance(owner, str) and _ACTIVITIES.pop(owner.strip(), None) is not None:
+            _activities_save()
+    return {"ok": True}
+
+
+# --- what the session is doing ------------------------------------------------------------------
+
+def _activity_db_path(profile: str) -> Path:
+    return HERMES_HOME / "state.db" if profile == "default" else HERMES_HOME / "profiles" / profile / "state.db"
+
+
+def _activity_find_profile(session_id: str) -> str | None:
+    """The Profile whose session store holds `session_id`: the default one first, then each
+    `profiles/<name>/state.db` by name. None when none has it (yet), or none can be read."""
+    stores = [("default", HERMES_HOME / "state.db")]
+    try:
+        stores += [(p.parent.name, p) for p in sorted((HERMES_HOME / "profiles").glob("*/state.db"))
+                   if _ACT_PROFILE_RE.fullmatch(p.parent.name) and p.parent.name != "default"]
+    except OSError:
+        pass
+    for name, path in stores:
+        try:
+            if not path.is_file():
+                continue
+            db = _sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+            try:
+                found = db.execute("select 1 from sessions where id = ?", (session_id,)).fetchone()
+            finally:
+                db.close()
+        except (_sqlite3.Error, OSError):
+            continue
+        if found:
+            return name
+    return None
+
+
+def _first_tool_name(raw) -> str | None:
+    """The first call's function name in an assistant row's `tool_calls`; None when it has none."""
+    try:
+        calls = json.loads(raw) if isinstance(raw, (str, bytes)) else raw
+    except ValueError:
+        return None
+    if isinstance(calls, dict):
+        calls = [calls]
+    for call in calls if isinstance(calls, list) else []:
+        if not isinstance(call, dict):
+            continue
+        function = call.get("function")
+        name = (function.get("name") if isinstance(function, dict) else None) or call.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()[:64]
+    return None
+
+
+def _has_tool_calls(raw) -> bool:
+    if raw is None or (isinstance(raw, (str, bytes)) and raw.strip() in ("", "[]", "null", b"", b"[]", b"null")):
+        return False
+    try:
+        return bool(json.loads(raw) if isinstance(raw, (str, bytes)) else raw)
+    except ValueError:
+        return True        # unreadable, but something was called
+
+
+def _activity_db_state(profile: str, session_id: str) -> dict | None:
+    """What the profile's session store says about `session_id`, read-only:
+    {"tip", "state": running|done, "tool", "ts", "tool_calls", "title"}. `tip` is the session a
+    legacy compression moved the chat to (followed through `end_reason == 'compression'`). The
+    turn is done when the newest message row is an assistant's with no tool calls and a
+    `finish_reason` of stop or length; an interim assistant row has none. `title` is the
+    session's stored title on one line ("" without one). None when the store or the session
+    can't be read."""
+    path = _activity_db_path(profile)
+    if not path.is_file():
+        return None
+    db = _sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+    try:
+        tip, hops = session_id, 0
+        while True:
+            row = db.execute("select end_reason from sessions where id = ?", (tip,)).fetchone()
+            if row is None:
+                if hops == 0:
+                    return None
+                break
+            if row[0] != "compression" or hops >= ACTIVITY_LINEAGE_HOPS:
+                break
+            child = db.execute("select id from sessions where parent_session_id = ? order by started_at desc, id desc limit 1",
+                               (tip,)).fetchone()
+            if child is None:
+                break
+            tip, hops = child[0], hops + 1
+        count = db.execute("select tool_call_count from sessions where id = ?", (tip,)).fetchone()
+        newest = db.execute("select role, tool_calls, finish_reason, timestamp from messages where session_id = ? "
+                            "order by id desc limit 1", (tip,)).fetchone()
+        title = ""
+        try:
+            for key in dict.fromkeys((tip, session_id)):
+                named = db.execute("select title from sessions where id = ?", (key,)).fetchone()
+                if named and isinstance(named[0], str) and named[0].strip():
+                    title = _one_line(named[0])
+                    break
+        except _sqlite3.Error:
+            pass                    # a store without the column: the alert says JARVIS
+    finally:
+        db.close()
+    state, tool, ts = "running", None, None
+    if newest is not None:
+        role, calls, finish, ts = newest
+        if role == "assistant":
+            if _has_tool_calls(calls):
+                tool = _first_tool_name(calls)
+            elif finish in ("stop", "length"):
+                state = "done"
+        ts = float(ts) if isinstance(ts, (int, float)) else None
+    return {"tip": tip, "state": state, "tool": tool, "ts": ts,
+            "tool_calls": int(count[0]) if count and isinstance(count[0], (int, float)) else 0, "title": title}
+
+
+_LIVE_RANK = {"waiting": 3, "working": 2, "streaming": 2, "starting": 2, "resuming": 2, "idle": 1}
+
+
+def _activity_live_map(items) -> dict:
+    """`session.active_list`'s items as {stored session key: status}. Of several runtimes on one
+    session a waiting one wins, then a busy one."""
+    out: dict = {}
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        key, status = str(item.get("session_key") or ""), str(item.get("status") or "")
+        if key and (key not in out or _LIVE_RANK.get(status, 0) > _LIVE_RANK.get(out[key], 0)):
+            out[key] = status
+    return out
+
+
+def _dash_ws_ticket() -> str:
+    """A one-use ticket for the dashboard socket, asked for with a token this box mints
+    (`_mint_dash_token`): as a Bearer, else as the access cookie the feedback notifier sends."""
+    import httpx
+    token = _mint_dash_token()
+    if not token:
+        raise RuntimeError("no dashboard secret")
+    status = 0
+    for headers in ({"Authorization": f"Bearer {token}"}, {"Cookie": f"hermes_session_at={token}"}):
+        r = httpx.post(DASH_URL + "/api/auth/ws-ticket", headers=headers, json={}, timeout=5.0)
+        status = r.status_code
+        if status == 200:
+            ticket = (r.json() or {}).get("ticket")
+            if ticket:
+                return str(ticket)
+    raise RuntimeError(f"ws-ticket refused (HTTP {status})")
+
+
+class _DashSocket:
+    """The watcher thread's one JSON-RPC socket to the dashboard: kept across ticks, reopened
+    with a backoff, closed when no activity is registered. Not thread-safe. Every failure, a
+    missing `websockets` package included, is "no live read": the watcher then goes by the
+    session store alone."""
+
+    def __init__(self):
+        self.ws = None
+        self.rid = 0
+        self.fails = 0
+        self.retry_at = 0.0
+        self.why = ""
+
+    def close(self) -> None:
+        ws, self.ws = self.ws, None
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def statuses(self, now: float) -> dict | None:
+        """{stored session key: status} for every live session, or None when it can't be read."""
+        if self.ws is None:
+            if now < self.retry_at:
+                return None
+            try:
+                self._open()
+            except Exception as e:  # noqa: BLE001  (ImportError included)
+                self._failed(now, e)
+                return None
+        try:
+            result = self._call("session.active_list", {})
+        except Exception as e:  # noqa: BLE001
+            self.close()
+            self._failed(now, e)
+            return None
+        if self.fails:
+            print("[bridge] activities: dashboard socket is back", flush=True)
+        self.fails, self.retry_at, self.why = 0, 0.0, ""
+        return _activity_live_map(result.get("sessions"))
+
+    def _failed(self, now: float, error: Exception) -> None:
+        self.fails += 1
+        self.retry_at = now + min(60.0, ACTIVITY_TICK_S * 2 ** min(self.fails, 5))
+        why = f"{type(error).__name__}: {error}"[:160]
+        if why != self.why:        # said once per cause, not once per tick
+            self.why = why
+            print(f"[bridge] activities: no live read from the dashboard ({why}); going by the session store", flush=True)
+
+    def _open(self) -> None:
+        from websockets.sync.client import connect      # lazy: the bridge runs without the package
+        ticket = _dash_ws_ticket()
+        scheme, _, rest = DASH_URL.partition("://")
+        url = ("wss" if scheme == "https" else "ws") + "://" + rest + "/api/ws?ticket=" + ticket
+        self.ws = connect(url, open_timeout=5, close_timeout=2, max_size=16 << 20)
+
+    def _call(self, method: str, params: dict, timeout: float = 5.0) -> dict:
+        """One request's result. Events, which arrive interleaved, are read past: that also drains
+        whatever the dashboard sent since the last tick."""
+        self.rid += 1
+        rid = self.rid
+        self.ws.send(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}))
+        deadline = time.monotonic() + timeout
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"{method} timed out")
+            frame = json.loads(self.ws.recv(timeout=left))
+            if not isinstance(frame, dict):
+                continue
+            if frame.get("id") == rid and "method" not in frame:
+                if frame.get("error"):
+                    raise RuntimeError(f"{method}: {str(frame['error'])[:120]}")
+                result = frame.get("result")
+                return result if isinstance(result, dict) else {}
+            if "id" in frame and frame.get("method") not in (None, "event"):
+                # A question from the host (an approval, say): this client answers none.
+                self.ws.send(json.dumps({"jsonrpc": "2.0", "id": frame["id"],
+                                         "error": {"code": -32601, "message": "not handled here"}}))
+
+
+_DASH = _DashSocket()
+
+
+def _activity_live_statuses(now: float) -> dict | None:
+    return _DASH.statuses(now)
+
+
+def _activity_live_close() -> None:
+    _DASH.close()
+
+
+def _resolve_activity_status(live: str | None, db_state: str | None, db_age_s: float | None,
+                             registered_age_s: float | None = None) -> str:
+    """running | waiting | done | stale for one activity. `live` is the dashboard's status for
+    the session (None when it is not listed or the socket is down), which wins. Without it the
+    session store decides: a turn it shows running with no row for `ACTIVITY_DB_STALE_S` is
+    `stale` (nothing is known, so nothing is pushed). A session no store holds (`db_state` None:
+    a new chat's first row is still to be written, or its Profile is not found yet) runs for
+    the first `ACTIVITY_NO_ROW_WAIT_S` after the activity registered, and is done after that."""
+    if live in ("working", "streaming", "starting", "resuming"):
+        return "running"
+    if live == "waiting":
+        return "waiting"
+    if live == "idle":
+        return "done"
+    if db_state == "done":
+        return "done"
+    if db_state == "running":
+        return "running" if db_age_s is not None and db_age_s <= ACTIVITY_DB_STALE_S else "stale"
+    if registered_age_s is None:
+        return "stale"
+    return "running" if registered_age_s <= ACTIVITY_NO_ROW_WAIT_S else "done"
+
+
+# --- the push -----------------------------------------------------------------------------------
+
+def _activity_content_state(status: str, tool: str | None, tool_calls: int, started_at: float | None, now: float) -> dict:
+    """The state as the phone decodes it. `started_at` only when the registration carried one:
+    without it the app keeps the start its activity began with, and a start made up here would
+    make the Lock Screen timer jump."""
+    state: dict = {"v": 1, "status": status}
+    if tool:
+        state["tool"] = tool
+    if tool_calls > 0:
+        state["tool_calls"] = int(tool_calls)
+    if started_at:
+        state["started_at"] = float(started_at)
+    state["updated_at"] = float(now)
+    return state
+
+
+def _activity_aps(event: str, content_state: dict, now: float, alert: dict | None = None) -> dict:
+    aps: dict = {"timestamp": int(now), "event": event, "content-state": content_state}
+    if event == "end":
+        aps["dismissal-date"] = int(now) + ACTIVITY_DISMISS_S
+    else:
+        aps["stale-date"] = int(now) + ACTIVITY_STALE_DATE_S
+    if alert:
+        aps["alert"] = alert
+    return aps
+
+
+def _activity_apns_request(cfg: dict, token: str, aps: dict, priority: int) -> tuple[str, dict, dict]:
+    """(url, headers without the provider token, body) of one Live Activity push."""
+    host = "api.sandbox.push.apple.com" if cfg.get("APNS_SANDBOX", "1") == "1" else "api.push.apple.com"
+    headers = {"apns-topic": cfg.get("APNS_BUNDLE_ID", "com.enriquecodes.jarvis") + ".push-type.liveactivity",
+               "apns-push-type": "liveactivity", "apns-priority": str(int(priority))}
+    return f"https://{host}/3/device/{token}", headers, {"aps": aps}
+
+
+_APNS_PROVIDER: dict = {"token": "", "at": 0.0, "for": ""}
+_ACTIVITY_ERROR: dict = {"last": None}
+_ACTIVITY_GONE = ("BadDeviceToken", "Unregistered", "ExpiredToken")
+
+
+def _apns_provider_token(key_id: str, team_id: str, p8: Path) -> str:
+    """The provider JWT, reused for half an hour: Apple refuses tokens minted too often."""
+    now, ident = time.time(), f"{key_id}:{team_id}:{p8}"
+    if not _APNS_PROVIDER["token"] or _APNS_PROVIDER["for"] != ident or now - _APNS_PROVIDER["at"] > 1800:
+        import jwt  # pyjwt
+        _APNS_PROVIDER.update(token=jwt.encode({"iss": team_id, "iat": int(now)}, p8.read_text(), algorithm="ES256",
+                                               headers={"kid": key_id}), at=now)
+        _APNS_PROVIDER["for"] = ident
+    return _APNS_PROVIDER["token"]
+
+
+def _note_activity_error(value: str) -> None:
+    """LAST_ACTIVITY_ERROR in apns.env, written only when it changes."""
+    if _ACTIVITY_ERROR["last"] == value:
+        return
+    _ACTIVITY_ERROR["last"] = value
+    try:
+        _save_env_key("LAST_ACTIVITY_ERROR", value)
+    except Exception as e:  # noqa: BLE001
+        print(f"[bridge] activities: could not record the push error (non-fatal): {e}", flush=True)
+
+
+def _send_activity_push(token: str, aps: dict, priority: int = 10) -> str:
+    """One Live Activity push: "ok", "gone" (Apple no longer takes this token: 410, or 400 with
+    BadDeviceToken / Unregistered / ExpiredToken) or "fail". Loud on failure, never raises."""
+    cfg = _load_env()
+    key_id, team_id = cfg.get("APNS_KEY_ID"), cfg.get("APNS_TEAM_ID")
+    p8 = Path(cfg.get("APNS_P8_PATH", ""))
+    if not (key_id and team_id and p8.is_file()):
+        print("[bridge] APNs not configured yet; a Live Activity push was not sent", flush=True)
+        _note_activity_error("unconfigured")
+        return "fail"
+    url, headers, body = _activity_apns_request(cfg, token, aps, priority)
+    host = url.split("/")[2]
+    try:
+        from httpx import Client
+        headers["authorization"] = f"bearer {_apns_provider_token(key_id, team_id, p8)}"
+        with Client(http2=True, timeout=10) as c:
+            r = c.post(url, headers=headers, json=body)
+    except Exception as e:  # noqa: BLE001
+        print(f"[bridge] APNs activity TRANSPORT ERROR: {type(e).__name__}: {e} (host={host})", flush=True)
+        _note_activity_error(f"transport {type(e).__name__} at {int(time.time())}")
+        return "fail"
+    if r.status_code == 200:
+        _note_activity_error("")
+        return "ok"
+    try:
+        reason = r.json().get("reason", "")
+    except Exception:  # noqa: BLE001
+        reason = (r.text or "")[:120]
+    print(f"[bridge] APNs activity REJECTED: HTTP {r.status_code} {reason} (topic={headers['apns-topic']}, host={host})", flush=True)
+    _note_activity_error(f"{r.status_code} {reason} at {int(time.time())}")
+    if r.status_code == 403:
+        _APNS_PROVIDER["token"] = ""          # a refused provider token is minted again
+    return "gone" if r.status_code == 410 or (r.status_code == 400 and reason in _ACTIVITY_GONE) else "fail"
+
+
+# --- the watcher --------------------------------------------------------------------------------
+
+def _activity_drop(rec: dict, why: str) -> bool:
+    with _ACT_LOCK:
+        if _ACTIVITIES.get(rec.get("owner")) is rec:
+            del _ACTIVITIES[rec["owner"]]
+    print(f"[bridge] activities: {str(rec.get('owner'))[:12]} dropped ({why})", flush=True)
+    return True
+
+
+def _activity_push(rec: dict, event: str, status: str, tool: str | None, calls: int, now: float,
+                   priority: int, alert: dict | None) -> str:
+    """Sends one state and records it on `rec`: what was sent on "ok", a backoff on "fail"."""
+    aps = _activity_aps(event, _activity_content_state(status, tool, calls, rec.get("started_at"), now), now, alert)
+    outcome = _send_activity_push(rec["token"], aps, priority)
+    if outcome == "ok":
+        rec.update(last_status=status, last_tool=tool, last_sent_at=now, fail_count=0, retry_at=0.0)
+    elif outcome == "fail":
+        rec["fail_count"] = int(rec.get("fail_count") or 0) + 1
+        rec["retry_at"] = now + min(120.0, 5.0 * 2 ** min(rec["fail_count"], 5))
+    return outcome
+
+
+def _activity_step(rec: dict, live: dict | None, now: float) -> bool:
+    """One record's part of a tick. True when the record changed in a way worth saving."""
+    registered = float(rec.get("registered_at") or 0)
+    if now - registered > ACTIVITY_MAX_AGE_S:
+        return _activity_drop(rec, "expired")
+    dirty = False
+    profile = rec.get("profile")
+    if not profile:
+        # Registered before any store held the session (a new chat): looked up again each tick.
+        profile = _activity_find_profile(rec["session_id"])
+        if profile:
+            rec["profile"], dirty = profile, True
+    db = _activity_db_state(profile, rec["session_id"]) if profile else None
+    tip = db["tip"] if db else rec["session_id"]
+    live_status = (live.get(tip) or live.get(rec["session_id"])) if live is not None else None
+    db_state = db["state"] if db else None
+    # A session with no message row yet has been silent since the activity registered.
+    age = (now - db["ts"] if db["ts"] is not None else now - registered) if db else None
+    if (live_status is None and db_state == "done" and db["ts"] is not None and db["ts"] < registered
+            and now - registered <= ACTIVITY_FIRST_ROW_WAIT_S):
+        # With no live runtime to ask, a final row from BEFORE the activity registered is the
+        # previous turn's: this turn's rows are still to come, so it runs, for a while.
+        db_state, age = "running", now - registered
+    status = _resolve_activity_status(live_status, db_state, age, now - registered)
+
+    # Tool calls since the activity registered, across a compression's move to another session.
+    if db:
+        if rec.get("count_tip") != tip:
+            if rec.get("count_tip") is not None:
+                rec["count_carried"] = int(rec.get("count_carried") or 0) + max(
+                    0, int(rec.get("count_last") or 0) - int(rec.get("count_base") or 0))
+            rec["count_tip"], rec["count_base"] = tip, db["tool_calls"]
+            dirty = True
+        rec["count_last"] = db["tool_calls"]
+    calls = int(rec.get("count_carried") or 0) + max(0, int(rec.get("count_last") or 0) - int(rec.get("count_base") or 0))
+    # An alert names the session: by the title the app sent, else by the one its store row has now.
+    title = rec.get("title") or (db["title"] if db else "") or "JARVIS"
+    waits = now < float(rec.get("retry_at") or 0)
+
+    if status == "stale":
+        rec["done_ticks"] = 0
+        return dirty
+    if status == "done":
+        rec["done_ticks"] = int(rec.get("done_ticks") or 0) + 1
+        if rec["done_ticks"] < ACTIVITY_DONE_TICKS or waits:
+            return dirty
+        outcome = _activity_push(rec, "end", "done", None, calls, now, 10, {"title": title, "body": "Finished"})
+        if outcome == "fail" and int(rec.get("fail_count") or 0) < ACTIVITY_END_ATTEMPTS:
+            return True                # the end is owed: tried again after the backoff
+        return _activity_drop(rec, {"ok": "ended", "gone": "token no longer valid"}.get(outcome, "end push kept failing"))
+    rec["done_ticks"] = 0
+    tool = db["tool"] if db and status == "running" else None
+    since = now - float(rec.get("last_sent_at") or 0)
+    if status != rec.get("last_status"):
+        priority = 10
+        alert = {"title": title, "body": "Waiting for you", "sound": "default"} if status == "waiting" else None
+    elif (tool != rec.get("last_tool") and since >= ACTIVITY_TOOL_GAP_S) or since >= ACTIVITY_HEARTBEAT_S:
+        priority, alert = 5, None
+    else:
+        return dirty
+    if waits:
+        return dirty
+    if _activity_push(rec, "update", status, tool, calls, now, priority, alert) == "gone":
+        return _activity_drop(rec, "token no longer valid")
+    return True
+
+
+def _activity_tick(now: float | None = None) -> None:
+    """One watcher pass. With no activity registered it reads and sends nothing."""
+    with _ACT_LOCK:
+        records = list(_ACTIVITIES.values())
+    if not records:
+        _activity_live_close()
+        return
+    now = _activity_now() if now is None else now
+    live = _activity_live_statuses(now)
+    dirty = False
+    for rec in records:
+        try:
+            dirty = _activity_step(rec, live, now) or dirty
+        except Exception as e:  # noqa: BLE001  (one bad record must not stop the others)
+            print(f"[bridge] activities: {str(rec.get('owner'))[:12]} tick error (loop survives): "
+                  f"{type(e).__name__}: {e}", flush=True)
+    if dirty:
+        with _ACT_LOCK:
+            _activities_save()
+
+
+# A reload (the tests) starts a new generation; a loop from an older one ends itself.
+_ACTIVITY_GEN = globals().get("_ACTIVITY_GEN", 0) + 1
+
+
+def _activity_loop(generation: int) -> None:
+    while generation == _ACTIVITY_GEN:
+        try:
+            _activity_tick()
+        except Exception as e:  # noqa: BLE001
+            print(f"[bridge] activities tick error (loop survives): {type(e).__name__}: {e}", flush=True)
+        time.sleep(ACTIVITY_TICK_S)
+
+
+if not os.environ.get("BRIDGE_NO_SCHEDULER"):
+    threading.Thread(target=_activity_loop, args=(_ACTIVITY_GEN,), daemon=True).start()

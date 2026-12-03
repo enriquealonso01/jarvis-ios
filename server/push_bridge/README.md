@@ -35,6 +35,41 @@ never answer for him. Pasted input goes to the CLI on stdin. Alert pushes use th
 the VoIP ones on the app's own topic; the token is `ALERT_DEVICE_TOKEN` in `apns.env`.
 Tests: `python -m pytest server/push_bridge -q`.
 
+## Live Activities (since 2026-12-02)
+
+The app draws a chat's Lock Screen / Dynamic Island card while it is in front; once iOS suspends
+it, only a push can change the card. The app hands each activity's push token here and one watcher
+thread keeps the card true until the turn ends. Both routes take the **app's Bearer only**.
+
+| Route | Body | What |
+|---|---|---|
+| `POST /activities/register` | `{owner, session_id, token, profile?, title?, started_at?}` | Upserts by `owner` (the ActivityKit activity id). `session_id` is the stored session key, `token` the activity's push token as hex. A newer activity for the same session replaces the older one. 400 on bad input. |
+| `POST /activities/retire` | `{owner}` | Forgets it. Always `{"ok": true}`. |
+
+- `profile` is normally absent: it is looked up in the session stores (`~/.hermes/state.db`, then
+  each `~/.hermes/profiles/*/state.db`). A new chat no store holds yet registers anyway and is
+  looked up again on every tick.
+- `title` is normally absent: an alert names the session by its stored title, else "JARVIS".
+- `started_at` goes into a push only when the registration carried one; the app otherwise keeps
+  the start its activity began with.
+
+Every 3 s, and only while an activity is registered, the watcher reads each session's state: the
+dashboard's `session.active_list` first (one JSON-RPC socket to `127.0.0.1:9119`, opened with a
+token this box mints), else the newest row of the session's messages (done = an assistant row with
+no tool calls and `finish_reason` stop or length), following a compression to the session the chat
+moved to. It pushes `update` when the status changes (priority 10, with a sound when it starts
+waiting for him), a change of tool alone at most every 10 s (priority 5), and a refresh every 4
+minutes. The `end` goes out only after two ticks in a row saw the turn over, since a goal
+continuation starts the next turn within a couple of seconds. Records expire after 8 hours; a
+token Apple refuses is dropped. `content-state` is what `AgentRunActivityAttributes.ContentState`
+decodes: `{"v": 1, "status": running|waiting|done, "tool"?, "tool_calls"?, "started_at"?, "updated_at"}`.
+
+State: `/opt/jarvis-ios-bridge/activities.json` (0600). `GET /health` reports `activities` and
+`last_activity_push_error`. The live read needs the `websockets` package in the bridge's venv
+(`/opt/jarvis-ios-bridge/venv/bin/pip install websockets`); without it the bridge still runs and
+goes by the session stores alone. Env: `BRIDGE_HERMES_HOME` (default `/root/.hermes`),
+`BRIDGE_DASH_URL` (default `http://127.0.0.1:9119`).
+
 ## Deploy (box, as root)
 
 The service runs from its own checkout of this repo, so the app checkout can move between

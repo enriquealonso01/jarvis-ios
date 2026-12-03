@@ -50,8 +50,12 @@ extension PushActivityRegistrar: ActivityPushRegistering {}
 
     /// `send` stands in for the bridge in tests; nil posts with the app's Bearer.
     init(send: Send? = nil) {
-        self.send = send ?? { path, body in
-            try await JarvisCallEndpoints.bridgeExchange(path, method: "POST", body: body).status
+        if let send {
+            self.send = send
+        } else {
+            self.send = { path, body in
+                try await JarvisCallEndpoints.bridgeExchange(path, method: "POST", body: body).status
+            }
         }
     }
 
@@ -77,6 +81,16 @@ extension PushActivityRegistrar: ActivityPushRegistering {}
             self?.resolve(owner, registered: false)
         }
         defer { timeout.cancel() }
+        if desired[owner] != nil {
+            // The token is in hand, so its call is queued, finished or failed: once the queue
+            // drains, what the bridge answered is the answer.
+            let pending = tail
+            Task { [weak self] in
+                await pending?.value
+                guard let self else { return }
+                self.resolve(owner, registered: self.isRegistered(owner))
+            }
+        }
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
