@@ -22,7 +22,9 @@ concurrency:
 jobs:
   maestro:
     runs-on: xcode-27
-    timeout-minutes: 60
+    # Fifteen journeys and their one retry took 65 minutes on a slow runner (run 47021333155,
+    # cancelled while it collected its evidence), so the lane has 80.
+    timeout-minutes: 80
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       APP_ID: com.enriquecodes.jarvis
