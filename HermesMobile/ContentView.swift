@@ -44,6 +44,9 @@ struct ContentView: View {
                 // #566: a finished webui activity releases its relay registration.
                 // #1179: an unpaired Hermes session's is checked once against its host.
                 await AgentLiveActivityManager.shared.settleActivitiesFromPreviousLaunch(checking: hermesRunCheck())
+                // JARVIS: an activity that pass adopted for the bridge's pushes is still checked
+                // against the host once, so it is right even before a push arrives.
+                await settleHermesLiveActivities()
             }
             .onChange(of: scenePhase) {
                 // Closes the shared Bot socket cleanly on background; Control Center and
