@@ -134,6 +134,18 @@ _Avoid_: job run, execution
 A named group of sessions in the session list. On a webui server it is a tag the session carries, which Move to Project sets. On a Hermes server it is a set of host folders: a session belongs to the project with the deepest folder its working folder sits in, the host groups the rest into automatic per-repository projects, and Move to Project changes the session's working folder.
 _Avoid_: tag (for a Hermes project), workspace
 
+**Origin**:
+Where a JARVIS session began, which the Sessions list filters by: **App** (a chat started in the app, the filter the list opens on), **Calls** (a voice call's chat, where texting continues after the call), **Signal** (a Signal thread), or **Others** (a hand-off JARVIS opened in a specialist, a scheduled job's chat, a terminal session). Read from the host's `source` and a call's title (`SessionOrigin`).
+_Avoid_: source (the host's raw value), channel
+
+**Active now**:
+The Sessions list's first section: sessions with a reply running, a question waiting for the user, or agents still working in the background after their own reply ended.
+_Avoid_: running sessions, busy
+
+**System note**:
+A turn the system wrote into a chat as the user's (a background job reporting back, the keep-alive loop continuing a goal, a scheduled job's output, an answer given on the Approvals page). The chat shows it as a collapsed note, never as the user's own bubble (`JarvisAutomationNote`).
+_Avoid_: automated message, bot message
+
 **Stored key**:
 The durable id that names a Hermes session, together with its Profile. Hermex caches, links, drafts and registers push by it, and REST routes and `session.resume` take it. Lists and caches identify a row by its lineage root (`_lineage_root_id ?? id`), so a session that a legacy compression continued under a new key stays one row.
 _Avoid_: session id (when the kind matters)

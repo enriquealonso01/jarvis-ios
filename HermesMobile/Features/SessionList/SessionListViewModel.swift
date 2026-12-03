@@ -83,6 +83,12 @@ struct HermesSessionListSource {
     var statusPollInterval: Duration = .seconds(5)
     /// Waits before each reconnect after a lost socket; the last one repeats.
     var reconnectDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30)]
+    /// JARVIS: hands each `session.active_list` reply the list reads to the Live Activities, so
+    /// a session's Lock Screen status ends or catches up with the host while the app is open,
+    /// whichever screen started it. Tests pass their own.
+    var settleActivities: @MainActor (URL, [BotJSON]) -> Void = { server, items in
+        AgentLiveActivityManager.shared.settleHermesRuns(on: server, activeList: items)
+    }
 }
 
 @MainActor
@@ -208,6 +214,15 @@ final class SessionListViewModel {
     @ObservationIgnored private var hermesReadsStatus = true
     /// A live-state read failed while a row was busy, so re-reads go on until one succeeds.
     @ObservationIgnored private var hermesRetriesStatus = false
+    /// JARVIS: how many agents each session has working in the background, by the session id
+    /// that owns them (`delegation.status`), read with the live states. Written only when it
+    /// changes, as the states are.
+    private(set) var hermesBackgroundWork: [String: Int] = [:]
+    /// False once the host refused `delegation.status`.
+    @ObservationIgnored private var hermesReadsDelegations = true
+    /// JARVIS: the sessions this list saw titled as a call, so a call renamed later stays
+    /// under Calls (`SessionOrigin`). Nil on webui.
+    @ObservationIgnored private var hermesCallMemory: JarvisCallSessionMemory?
     /// Sessions a chat opened from this list has just closed.
     @ObservationIgnored private var hermesReturnedFrom: Set<String> = []
     /// New chats this list opened, by the `HermesSessionChat.id` that opened them: each
@@ -264,6 +279,7 @@ final class SessionListViewModel {
         hermesProfile = hermes?.profile
         if let hermes { HermesProfilePreference.seedJarvisAllProfiles(for: server, in: hermes.preferences) }
         hermesShowsAllProfiles = hermes.map { HermesProfilePreference.showsAllProfiles(for: server, in: $0.preferences) } ?? false
+        hermesCallMemory = hermes.map { JarvisCallSessionMemory(server: server, defaults: $0.preferences) }
         // A Hermes list loads as soon as it appears, so it starts on the skeleton.
         isLoading = hermes != nil
         seenMessageTimes = unreadStore.load(for: server)
@@ -719,6 +735,40 @@ final class SessionListViewModel {
     func attentionState(for session: SessionSummary) -> SessionRowAttentionState? {
         guard let sessionID = Self.nonEmpty(session.sessionId) else { return nil }
         return attentionStatesBySessionID[sessionID]
+    }
+
+    // MARK: JARVIS origin, background work and sections
+
+    /// Where `session` began (`SessionOrigin`): the app, a call, Signal, or anything else. A
+    /// webui row is the app's own.
+    func origin(of session: SessionSummary) -> SessionOrigin {
+        guard let hermes = session.hermes else { return .app }
+        return SessionOrigin.classify(source: hermes.source, title: session.title,
+                                      knownCall: hermesCallMemory?.contains(hermes.lineageRoot) == true)
+    }
+
+    /// How many agents `session` has working in the background, its own reply running or not.
+    func backgroundWork(for session: SessionSummary) -> Int {
+        guard !hermesBackgroundWork.isEmpty else { return 0 }
+        if let key = Self.nonEmpty(session.sessionId), let count = hermesBackgroundWork[key], count > 0 { return count }
+        return session.hermes.flatMap { hermesBackgroundWork[$0.lineageRoot] } ?? 0
+    }
+
+    /// Something is still going on in `session`: a reply runs, a question waits for the user,
+    /// or agents it started are still working.
+    func isActive(_ session: SessionSummary) -> Bool {
+        attentionState(for: session) != nil || backgroundWork(for: session) > 0
+    }
+
+    /// `sessions`, in the order given, as the list's sections (`SessionListGroup`).
+    func groups(_ sessions: [SessionSummary], now: Date = Date()) -> [SessionListGroup] {
+        SessionListGroup.groups(sessions, isActive: { isActive($0) }, now: now)
+    }
+
+    /// What each origin's filter chip shows for `sessions`.
+    func originSummaries(_ sessions: [SessionSummary]) -> [SessionOrigin: SessionOriginSummary] {
+        SessionOriginSummary.summaries(sessions, origin: { origin(of: $0) },
+                                       needsAttention: { isActive($0) || isUnread($0) })
     }
 
     /// A settled row is unread only when its server timestamp moved past the
@@ -2105,13 +2155,41 @@ final class SessionListViewModel {
             }
         }
         var pages = HermesProfilePages()
+        let listed = hermesListedProfiles
+        // A list of every Profile reads them side by side: one after another, a dozen
+        // Profiles' reads made every refresh a dozen round trips long.
+        var reads: [(profile: String, read: Task<HermesSessionPages, Error>)] = []
         do {
-            for profile in hermesListedProfiles {
-                let wanted = max(hermesPages[profile].nextOffset + (isLoadingMoreSessions ? pageSize : 0), pageSize)
-                while pages[profile].hasMore, pages[profile].nextOffset < wanted {
-                    let page = try await wire.sessionPage(profile: profile, offset: pages[profile].nextOffset, archived: false)
-                    guard serial == hermesReadSerial, hermesWire === wire else { return }
-                    pages[profile].append(page)
+            if listed.count > 1 {
+                for profile in listed {
+                    let wanted = max(hermesPages[profile].nextOffset + (isLoadingMoreSessions ? pageSize : 0), pageSize)
+                    reads.append((profile, Task { [weak self] in
+                        guard let self else { throw CancellationError() }
+                        return try await self.readHermesPages(of: profile, upTo: wanted, on: wire)
+                    }))
+                }
+                let running = reads.map { $0.read }
+                try await withTaskCancellationHandler {
+                    for entry in reads {
+                        let profilePages = try await entry.read.value
+                        guard serial == hermesReadSerial, hermesWire === wire else {
+                            running.forEach { $0.cancel() }
+                            return
+                        }
+                        pages[entry.profile] = profilePages
+                    }
+                } onCancel: {
+                    running.forEach { $0.cancel() }
+                }
+                guard serial == hermesReadSerial, hermesWire === wire else { return }
+            } else {
+                for profile in listed {
+                    let wanted = max(hermesPages[profile].nextOffset + (isLoadingMoreSessions ? pageSize : 0), pageSize)
+                    while pages[profile].hasMore, pages[profile].nextOffset < wanted {
+                        let page = try await wire.sessionPage(profile: profile, offset: pages[profile].nextOffset, archived: false)
+                        guard serial == hermesReadSerial, hermesWire === wire else { return }
+                        pages[profile].append(page)
+                    }
                 }
             }
             applyHermes(pages, readSerial: serial)
@@ -2124,6 +2202,7 @@ final class SessionListViewModel {
             if !hermesShowsAllProfiles { await readHermesProjects(wire, readSerial: serial) }
             await runAwaitedHermesSearch()
         } catch {
+            reads.forEach { $0.read.cancel() }
             guard serial == hermesReadSerial, hermesWire === wire, !Task.isCancelled else { return }
             // The client left the socket without a word (a call its screen cancelled): reconnect.
             if error as? BotFailure == .stale { return dropHermes(error) }
@@ -2142,6 +2221,16 @@ final class SessionListViewModel {
         }
     }
 
+    /// One Profile's pages from its first, up to `wanted` rows or its list's end.
+    private func readHermesPages(of profile: String, upTo wanted: Int, on wire: any BotTransport) async throws -> HermesSessionPages {
+        var pages = HermesSessionPages()
+        while pages.hasMore, pages.nextOffset < wanted {
+            pages.append(try await wire.sessionPage(profile: profile, offset: pages.nextOffset, archived: false))
+            try Task.checkCancellation()
+        }
+        return pages
+    }
+
     private func applyHermes(_ pages: HermesProfilePages, readSerial: Int) {
         hermesPages = pages
         if hasMoreSessions != pages.hasMore { hasMoreSessions = pages.hasMore }
@@ -2156,6 +2245,8 @@ final class SessionListViewModel {
             setHermesUnread(false, row)
         }
         hermesReturnedFrom = []
+        // Before the rows show: a call the list first sees under its call title stays one.
+        hermesCallMemory?.note(rows)
         if sessions != rows { sessions = rows }
         if !hasReadHermes { hasReadHermes = true }
         errorMessage = nil; sessionLoadError = nil
@@ -2219,7 +2310,7 @@ final class SessionListViewModel {
         isViewingCachedData = true
         isCachedCopyProvisional = provisional
         errorMessage = nil; sessionLoadError = nil
-        setHermesStates([:])
+        setHermesStates([:]); setHermesBackgroundWork([:])
         clearHermesSearchMatches()
         if activeRemoteSearchQuery?.isEmpty == false { hermesSearchAwaitsConnect = true }
         return true
@@ -2328,7 +2419,7 @@ final class SessionListViewModel {
         projects = []; hermesProjectOwners = [:]; hermesProjectsRead = false
         clearHermesSearchMatches()
         errorMessage = nil; sessionLoadError = nil
-        setHermesStates([:])
+        setHermesStates([:]); setHermesBackgroundWork([:])
         guard let wire = hermesWire else { return await openHermes() }
         isLoading = true
         if hermesShowsAllProfiles && hermesProfiles.isEmpty { await readHermesProfiles(wire) }
@@ -2349,7 +2440,7 @@ final class SessionListViewModel {
         hermesUnreadMarks = [:]; hermesReturnedFrom = []; hermesNewChatNoticePending = []
         projects = []; hermesProjectOwners = [:]; hermesProjectsRead = false
         clearHermesSearchMatches()
-        setHermesStates([:])
+        setHermesStates([:]); setHermesBackgroundWork([:])
         isLoading = true
         return true
     }
@@ -2390,7 +2481,7 @@ final class SessionListViewModel {
         let listening = hermesIsListening
         closeHermes()
         hermesIsListening = listening
-        setHermesStates([:])
+        setHermesStates([:]); setHermesBackgroundWork([:])
         let retries = BotConnectionAdvice.isRetryable(error)
         if sessions.isEmpty || !retries { showHermesFailure(error) }
         guard listening, retries else { return }
@@ -2465,18 +2556,43 @@ final class SessionListViewModel {
         do {
             let reply = try await wire.call(.sessionActiveList)
             guard current() else { return }
+            let items = reply["sessions"].list ?? []
             let listed = Set(sessions.compactMap(\.sessionId))
-            setHermesStates(SessionRowAttentionState.hermesStates(reply["sessions"].list ?? []).filter { listed.contains($0.key) })
-            applyHermesLiveTitles(reply["sessions"].list ?? [])
+            setHermesStates(SessionRowAttentionState.hermesStates(items).filter { listed.contains($0.key) })
+            applyHermesLiveTitles(items)
             hermesRetriesStatus = false
+            // The host's own word on what runs: the Lock Screen's status follows it too.
+            hermes.settleActivities(server, items)
         } catch {
             guard current() else { return }
             if error as? BotFailure == .rejected(-32601) { hermesReadsStatus = false }
             hermesRetriesStatus = hermesRetriesStatus || !attentionStatesBySessionID.isEmpty
             setHermesStates([:])
         }
-        if attentionStatesBySessionID.isEmpty && !hermesRetriesStatus { hermesStatusTask = nil }
+        await readHermesBackgroundWork(wire)
+        guard current() else { return }
+        if attentionStatesBySessionID.isEmpty && hermesBackgroundWork.isEmpty && !hermesRetriesStatus { hermesStatusTask = nil }
         else { startHermesStatusRead(wire, after: hermes.statusPollInterval) }
+    }
+
+    /// One `delegation.status`: the agents still working, counted under the session that owns
+    /// each. A host without the method is asked once; any other failure shows none.
+    private func readHermesBackgroundWork(_ wire: any BotTransport) async {
+        guard hermesReadsDelegations else { return setHermesBackgroundWork([:]) }
+        let serial = hermesStatusSerial
+        do {
+            let reply = try await wire.call(.delegationStatus)
+            guard !Task.isCancelled, hermesWire === wire, serial == hermesStatusSerial else { return }
+            setHermesBackgroundWork(SessionRowAttentionState.hermesBackgroundWork(reply["active"].list ?? []))
+        } catch {
+            guard !Task.isCancelled, hermesWire === wire, serial == hermesStatusSerial else { return }
+            if error as? BotFailure == .rejected(-32601) || error as? BotFailure == .unsupported { hermesReadsDelegations = false }
+            setHermesBackgroundWork([:])
+        }
+    }
+
+    private func setHermesBackgroundWork(_ work: [String: Int]) {
+        if work != hermesBackgroundWork { hermesBackgroundWork = work }
     }
 
     /// JARVIS: the live list carries each running session's title, so the model's short title

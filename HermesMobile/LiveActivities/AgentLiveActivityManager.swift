@@ -215,15 +215,22 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
     private var pushStateTask: Task<Void, Never>?
     private var pushOwner: String?
     private var pushHandoffTask: Task<Void, Never>?
-    private let injectedPushRegistrar: PushActivityRegistrar?
-    private var pushRegistrar: PushActivityRegistrar? { injectedPushRegistrar ?? PushRegistrar.shared?.activities }
+    private let injectedPushRegistrar: (any ActivityPushRegistering)?
+
+    /// Who delivers the pushes of an activity on `server`: a test's registrar, the JARVIS push
+    /// bridge for the JARVIS host (`JarvisActivityPush`), else Hermex's relay.
+    private func pushRegistrar(for server: URL?) -> (any ActivityPushRegistering)? {
+        if let injectedPushRegistrar { return injectedPushRegistrar }
+        if let server, JarvisActivityPush.covers(server) { return JarvisActivityPush.shared }
+        return PushRegistrar.shared?.activities
+    }
     /// How long a suspending app waits for the relay to confirm an activity it is handing off.
     private let pushHandoffLimit: Duration = .seconds(10)
 
     /// `shared` keeps moved keys in the standard defaults and uses the shared registrar; a
     /// test's manager keeps them in memory unless it passes its own.
     init(minimumUpdateInterval: TimeInterval = 1.5, pushKeys: LiveActivityPushKeys = LiveActivityPushKeys(defaults: nil),
-         pushRegistrar: PushActivityRegistrar? = nil) {
+         pushRegistrar: (any ActivityPushRegistering)? = nil) {
         self.minimumUpdateInterval = minimumUpdateInterval
         self.pushKeys = pushKeys
         self.injectedPushRegistrar = pushRegistrar
@@ -253,7 +260,7 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         // The token task forwards under the moved key from now on. A token already in hand
         // registers again now; the registrar deletes the old route before it puts the new one.
         guard let activity, pushOwner == activity.id, let token = activity.pushToken,
-              let server = activity.attributes.pushTarget?.server, let registrar = pushRegistrar else { return }
+              let server = activity.attributes.pushTarget?.server, let registrar = pushRegistrar(for: server) else { return }
         let owner = activity.id
         Task { [weak self] in
             guard self?.pushOwner == owner, self?.drivenPushSessionID == key else { return }
@@ -468,8 +475,8 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         // stream is eligible for server-truth reconciliation again (PR #266 #3).
         activeConnectedStreamID = nil
         guard currentState?.isFinal == false else { return }
-        if let pushOwner, let registrar = pushRegistrar,
-           let attributes = activity?.attributes, canReceivePush(attributes) {
+        if let pushOwner, let attributes = activity?.attributes, canReceivePush(attributes),
+           let registrar = pushRegistrar(for: attributes.pushTarget?.server) {
             // Stop queued foreground writes; the relay owns freshness once it confirms.
             pendingUpdateTask?.cancel()
             pendingUpdateTask = nil
@@ -490,7 +497,7 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
     /// state and stay awake until the registration settles, so a handoff that lands a
     /// moment later never leaves "Not connected" on a run the relay now drives. Only a
     /// failed or stalled registration marks the activity stale; any newer write wins.
-    private func awaitPushHandoff(owner: String, registrar: PushActivityRegistrar, generation: Int) {
+    private func awaitPushHandoff(owner: String, registrar: any ActivityPushRegistering, generation: Int) {
         cancelPushHandoff()
         let lifecycle = lifecycleGeneration
         var backgroundTask = UIBackgroundTaskIdentifier.invalid
@@ -726,6 +733,65 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         _ = nextLifecycleGeneration()
         _ = nextUpdateGeneration()
         return true
+    }
+
+    // MARK: JARVIS: the host's live list settles the activities no chat is feeding
+
+    /// `server`'s unfinished Hermes-session activities that no chat with a live connection is
+    /// feeding: the leftovers of a closed chat, or of a trip to the background.
+    private func unfedHermesRuns(on server: URL) -> [Activity<AgentRunActivityAttributes>] {
+        Activity<AgentRunActivityAttributes>.activities.filter { persisted in
+            guard persisted.attributes.isHermesSession, persisted.attributes.server == server,
+                  !Self.isFinished(persisted) else { return false }
+            return !(persisted.id == activity?.id && activeConnectedStreamID != nil)
+        }
+    }
+
+    /// Whether `server` has such an activity, so a caller reads the host only when one waits.
+    func hasUnfedHermesRuns(on server: URL) -> Bool {
+        !unfedHermesRuns(on: server).isEmpty
+    }
+
+    /// Settles `server`'s unfed Hermes-session activities against one `session.active_list`
+    /// reply (`HermesRunSettlement`): one whose session the host no longer runs ends as
+    /// complete, and one it still runs shows that, not its last frame. The Sessions list calls
+    /// this with every live-state read it makes, and the app once each time it comes forward.
+    func settleHermesRuns(on server: URL, activeList items: [BotJSON], now: Date = Date()) {
+        let unfed = unfedHermesRuns(on: server)
+        guard !unfed.isEmpty else { return }
+        let states = HermesRunSettlement.states(items)
+        Task { [weak self] in
+            for persisted in unfed { await self?.settle(persisted, states: states, now: now) }
+        }
+    }
+
+    private func settle(_ persisted: Activity<AgentRunActivityAttributes>,
+                        states: [String: HermesRunSettlement.State], now: Date) async {
+        // A chat may have taken the turn over, or the activity ended, while an earlier one settled.
+        guard !Self.isFinished(persisted), !(persisted.id == activity?.id && activeConnectedStreamID != nil) else { return }
+        let attributes = persisted.attributes
+        let moved = pushKeys.pushTarget(for: attributes)?.sessionID
+        let keys = attributes.hermesSessionKeys.union([moved].compactMap { $0 })
+        let isPushDriven = canReceivePush(attributes)
+            && pushRegistrar(for: attributes.pushTarget?.server)?.isRegistered(persisted.id) == true
+        let action = HermesRunSettlement.action(keys: keys, states: states, shown: persisted.content.state,
+                                                startedAt: attributes.startedAt, isPushDriven: isPushDriven, now: now)
+        switch action {
+        case .keep:
+            return
+        case .end:
+            if persisted.id == activity?.id {
+                end(status: .complete, activity: String(localized: "Response complete"))
+            } else {
+                await endPersisted(persisted, status: .complete, activity: String(localized: "Response complete"))
+            }
+        case .show(let fresh):
+            await persisted.update(ActivityContent(state: fresh, staleDate: now.addingTimeInterval(300)))
+            if persisted.id == activity?.id, currentState?.isFinal == false {
+                currentState = fresh
+                lastSentUpdateAt = now
+            }
+        }
     }
 
     /// Remove the tapped card before waiting for relay cleanup. Activity identity and
@@ -1028,7 +1094,7 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         // get the dimmed "stale" treatment within seconds. The system-rendered
         // elapsed timer keeps ticking regardless of this window.
         if state.isFinal { return nil }
-        if let pushOwner, pushRegistrar?.isRegistered(pushOwner) == true {
+        if let pushOwner, pushRegistrar(for: drivenPushServer)?.isRegistered(pushOwner) == true {
             return Date().addingTimeInterval(15 * 60)
         }
         return Date().addingTimeInterval(state.isStale ? 90 : 300)
@@ -1045,13 +1111,16 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         attributes.pushTarget.map { isPaired($0.server) } == true
     }
 
+    /// A server whose activities something can push to: one paired with Hermex's relay, or the
+    /// JARVIS host, whose own bridge pushes them.
     private func isPaired(_ server: URL) -> Bool {
-        PushRegistrar.shared?.pairing(for: server)?.registeredToken != nil
+        JarvisActivityPush.covers(server) || PushRegistrar.shared?.pairing(for: server)?.registeredToken != nil
     }
 
     private func observePush(_ observed: Activity<AgentRunActivityAttributes>) {
         // A webui run or Hermes session on an unpaired server has no token to forward; leave it local-only.
-        guard let target = pushKeys.pushTarget(for: observed.attributes), let registrar = pushRegistrar,
+        guard let target = pushKeys.pushTarget(for: observed.attributes),
+              let registrar = pushRegistrar(for: target.server),
               observed.attributes.bot != nil || isPaired(target.server) else { return }
         pushTokenTask?.cancel()
         pushStateTask?.cancel()
@@ -1106,7 +1175,8 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
     /// Releases `owner`'s relay route under the key its pushes last moved to.
     private func retireRoute(owner: String, attributes: AgentRunActivityAttributes) async {
         let target = pushKeys.pushTarget(for: attributes)
-        await pushRegistrar?.retire(owner: owner, server: target?.server, sessionID: target?.sessionID)
+        await pushRegistrar(for: target?.server ?? attributes.server)?
+            .retire(owner: owner, server: target?.server, sessionID: target?.sessionID)
     }
 
     /// Drops an ending activity's moved key, unless a chat has taken its turn over meanwhile.

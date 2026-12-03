@@ -51,6 +51,9 @@ struct HermesSessionRow: Decodable, Equatable {
     let profile: String?
     let parentSessionID: String?
     let lineageRootID: String?
+    /// JARVIS: what created the session, as the host stores it (`hermex` for the app and the
+    /// voice broker, `signal`, `cli`, `tui`, ...). The origin filter reads it (`SessionOrigin`).
+    var source: String? = nil
 
     var identity: String { lineageRootID ?? id }
 
@@ -74,7 +77,7 @@ struct HermesSessionRow: Decodable, Equatable {
     var isRoomSession: Bool { hidden != false && title?.hasPrefix("Group: ") == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, preview, pinned, archived, unread, hidden, model, cwd, profile
+        case id, title, preview, pinned, archived, unread, hidden, model, cwd, profile, source
         case lastActive = "last_active", startedAt = "started_at", messageCount = "message_count"
         case parentSessionID = "parent_session_id", lineageRootID = "_lineage_root_id"
     }
@@ -82,11 +85,11 @@ struct HermesSessionRow: Decodable, Equatable {
     init(id: String, title: String? = nil, preview: String? = nil, lastActive: Double? = nil, startedAt: Double? = nil,
          pinned: Bool? = nil, archived: Bool? = nil, unread: Bool? = nil, hidden: Bool? = nil, model: String? = nil,
          cwd: String? = nil, messageCount: Int? = nil, profile: String? = nil, parentSessionID: String? = nil,
-         lineageRootID: String? = nil) {
+         lineageRootID: String? = nil, source: String? = nil) {
         self.id = id; self.title = title; self.preview = preview; self.lastActive = lastActive; self.startedAt = startedAt
         self.pinned = pinned; self.archived = archived; self.unread = unread; self.hidden = hidden; self.model = model
         self.cwd = cwd; self.messageCount = messageCount; self.profile = profile; self.parentSessionID = parentSessionID
-        self.lineageRootID = lineageRootID
+        self.lineageRootID = lineageRootID; self.source = source
     }
 
     init(from decoder: Decoder) throws {
@@ -105,7 +108,8 @@ struct HermesSessionRow: Decodable, Equatable {
             model: row.decodeLossyStringIfPresent(forKey: .model), cwd: row.decodeLossyStringIfPresent(forKey: .cwd),
             messageCount: row.decodeLossyIntIfPresent(forKey: .messageCount), profile: row.decodeLossyStringIfPresent(forKey: .profile),
             parentSessionID: row.decodeLossyStringIfPresent(forKey: .parentSessionID),
-            lineageRootID: root?.isEmpty == false ? root : nil
+            lineageRootID: root?.isEmpty == false ? root : nil,
+            source: row.decodeLossyStringIfPresent(forKey: .source).flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
@@ -122,7 +126,7 @@ struct HermesSessionRow: Decodable, Equatable {
             pinned: pinned, archived: archived, projectId: project, profile: profile, parentSessionId: parentSessionID,
             hermes: SessionSummary.Hermes(lineageRoot: identity, unread: unread == true,
                                           preview: MessageAttachment.hermesTitle(preview), isBotChat: isBotChat,
-                                          botChatRoot: botChatRoot)
+                                          botChatRoot: botChatRoot, source: source)
         )
     }
 }
@@ -169,7 +173,7 @@ struct HermesSessionSearchResult: Decodable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case sessionID = "session_id", id, title, preview, archived, model, profile, snippet, role
+        case sessionID = "session_id", id, title, preview, archived, model, profile, snippet, role, source
         case lineageRoot = "lineage_root", lastActive = "last_active", sessionStarted = "session_started"
         case startedAt = "started_at", messageCount = "message_count", parentSessionID = "parent_session_id"
     }
@@ -191,7 +195,8 @@ struct HermesSessionSearchResult: Decodable, Equatable {
             // under that exact title, and the host refuses renaming it.
             hidden: title == HermesCall.botChatTitle ? true : nil,
             model: result.decodeLossyStringIfPresent(forKey: .model), messageCount: result.decodeLossyIntIfPresent(forKey: .messageCount),
-            profile: nonEmpty(.profile), parentSessionID: nonEmpty(.parentSessionID), lineageRootID: nonEmpty(.lineageRoot)
+            profile: nonEmpty(.profile), parentSessionID: nonEmpty(.parentSessionID), lineageRootID: nonEmpty(.lineageRoot),
+            source: nonEmpty(.source)
         )
         // An id match has no `role`; its snippet repeats the preview or says "Session ID: …".
         role = nonEmpty(.role)

@@ -6,6 +6,9 @@ import SwiftUI
 struct MarkerMessageCardView: View {
     let kind: ChatMarkerMessageKind
     let content: String?
+    /// JARVIS: the host's own short line for a system-written row (`display_text`), which an
+    /// automation note shows collapsed; nil reads the row's text.
+    var displayText: String? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -59,6 +62,8 @@ struct MarkerMessageCardView: View {
             return "checklist"
         case .compressionReference:
             return "star"
+        case .automation(let note):
+            return note.systemImage
         }
     }
 
@@ -114,6 +119,11 @@ struct MarkerMessageCardView: View {
         if kind == .compressionReference {
             guard !oneLine.isEmpty else { return String(localized: "Reference only") }
             return String(localized: "Reference only · \(truncated(oneLine))")
+        }
+
+        if case .automation = kind {
+            let line = JarvisAutomationNote.summary(text: value, displayText: displayText)
+            return line.isEmpty ? kind.title : truncated(line)
         }
 
         if oneLine.isEmpty {

@@ -43,6 +43,10 @@ enum HermesCall: Equatable, Sendable {
     /// The inbox's live-status read. `current_session_id` only marks a TUI's
     /// focused row, which Hermex never has.
     case sessionActiveList
+    /// JARVIS: every subagent running in the host's dashboard process, each with the session
+    /// that owns it (`owner_agent_session_id`), so the Sessions list can say which sessions
+    /// still have agents working in the background after their own reply ended.
+    case delegationStatus
     /// The Sessions list's one Profile-scoped read after it connects (#1046): naming the
     /// Profile makes the host watch its store for `sessions.changed`, which it does only once
     /// some call names it. A Profile the host no longer has answers 4064.
@@ -295,6 +299,7 @@ enum HermesCall: Equatable, Sendable {
         case .sessionResume: return "session.resume"
         case .sessionEventsSince: return "session.events.since"
         case .sessionActiveList: return "session.active_list"
+        case .delegationStatus: return "delegation.status"
         case .sessionMostRecent: return "session.most_recent"
         case .promptSubmit, .promptRewind: return "prompt.submit"
         case .sessionSteer: return "session.steer"
@@ -398,7 +403,7 @@ enum HermesCall: Equatable, Sendable {
             return params
         case .sessionEventsSince(let sessionID, let lastSeen):
             return ["session_id": .string(sessionID), "last_seen": .number(Double(lastSeen))]
-        case .sessionActiveList, .groupsCapabilities: return [:]
+        case .sessionActiveList, .delegationStatus, .groupsCapabilities: return [:]
         case .promptSubmit(let sessionID, let text):
             return ["session_id": .string(sessionID), "text": .string(text), "queued": .bool(true)]
         case .promptRewind(let sessionID, let text, let rowID, let deep):
@@ -601,6 +606,7 @@ enum HermesCall: Equatable, Sendable {
         case .groupsRename(let roomID, let eventID, let name):
             valid = BotRoomRPC.validID(roomID) && BotRoomRPC.validID(eventID) && BotRoomRPC.validName(name)
         case .profilesList, .profilesGetAsset, .sessionList, .sessionResume, .sessionEventsSince, .sessionActiveList,
+             .delegationStatus,
              .promptSubmit, .sessionSteer, .sessionRedirect, .sessionInterrupt, .fileAttach, .approvalRespond,
              .requestAnswer, .clarifyLock, .modelOptions, .configuredModelOptions, .sessionCwdSet, .sessionControlRead,
              .sessionControl, .groupsCapabilities, .clientCapabilities:

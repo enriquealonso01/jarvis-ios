@@ -44,6 +44,9 @@ struct ContentView: View {
                 // #566: a finished webui activity releases its relay registration.
                 // #1179: an unpaired Hermes session's is checked once against its host.
                 await AgentLiveActivityManager.shared.settleActivitiesFromPreviousLaunch(checking: hermesRunCheck())
+                // JARVIS: an activity that pass adopted for the bridge's pushes is still checked
+                // against the host once, so it is right even before a push arrives.
+                await settleHermesLiveActivities()
             }
             .onChange(of: scenePhase) {
                 // Closes the shared Bot socket cleanly on background; Control Center and
@@ -56,7 +59,24 @@ struct ContentView: View {
                 // #248: the foreground pass stays silent — the in-session run-end
                 // paths own notifications while the app is alive.
                 Task { await reconcileOrphanedLiveActivities(notifiesOnCompletion: false) }
+                // JARVIS: a Hermes session's activity left running while the app was away
+                // catches up with the host now, whichever screen comes back.
+                Task { await settleHermesLiveActivities() }
             }
+    }
+
+    /// One `session.active_list` read for the signed-in Hermes server, made only when one of
+    /// its sessions' Live Activities is unfinished and no open chat feeds it
+    /// (`AgentLiveActivityManager.settleHermesRuns`). A read that fails changes nothing.
+    private func settleHermesLiveActivities() async {
+        guard case let .loggedIn(server) = authManager.state, authManager.kind(of: server) == .hermes,
+              AgentLiveActivityManager.shared.hasUnfedHermesRuns(on: server),
+              let connection = try? BotConnectionStore().load(server: server) else { return }
+        let wire = BotClient(saved: connection, server: server)
+        defer { wire.close() }
+        guard (try? await wire.connect()) != nil,
+              let items = (try? await wire.call(.sessionActiveList))?["sessions"].list else { return }
+        AgentLiveActivityManager.shared.settleHermesRuns(on: server, activeList: items)
     }
 
     private func reconcileOrphanedLiveActivities(notifiesOnCompletion: Bool) async {
