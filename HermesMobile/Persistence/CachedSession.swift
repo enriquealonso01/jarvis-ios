@@ -52,6 +52,9 @@ final class CachedSession {
     var unread: Bool?
     /// The first prompt, as an untitled Hermes row shows it.
     var preview: String?
+    /// JARVIS: a Hermes row's `source`, which the origin filter reads offline too. Added after
+    /// the three above, and migrated the same way: a nullable column on existing stores.
+    var hermesSource: String?
     var cachedAt: Date
     var expiresAt: Date
 
@@ -106,6 +109,7 @@ final class CachedSession {
         lineageRoot = session.hermes?.lineageRoot
         unread = session.hermes?.unread
         preview = session.hermes?.preview
+        hermesSource = session.hermes?.source
         self.cachedAt = cachedAt
         expiresAt = cachedAt.addingTimeInterval(CachePolicy.ttl)
     }

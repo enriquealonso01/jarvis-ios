@@ -340,7 +340,8 @@ extension SessionSummary {
         matchType = nil
         matchPreview = nil
         hermes = cachedSession.lineageRoot.map {
-            Hermes(lineageRoot: $0, unread: cachedSession.unread == true, preview: cachedSession.preview)
+            Hermes(lineageRoot: $0, unread: cachedSession.unread == true, preview: cachedSession.preview,
+                   source: cachedSession.hermesSource)
         }
     }
 }

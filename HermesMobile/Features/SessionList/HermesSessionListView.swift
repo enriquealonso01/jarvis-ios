@@ -73,6 +73,9 @@ struct HermesSessionListView: View {
     @State private var actionToast = ActionToastState()
     /// The project lane the list shows; nil shows every session.
     @State private var selectedProjectID: String?
+    /// JARVIS: the origin the list shows (`SessionOrigin`). It opens on the chats started in
+    /// the app, every time; calls, Signal threads and the rest are one tap away.
+    @State private var origin: SessionOrigin = .app
     @State private var searchText: String
     /// The home's header has grown its search pill into a field (`SessionsHeader`).
     @State private var isSearchExpanded = false
@@ -140,19 +143,24 @@ struct HermesSessionListView: View {
             )
             // This phone's offline-born chats first, each opening the chat
             // holding its queued messages. A search looks for the host's
-            // sessions, not these.
-            if !isSearching { localPendingChatsSection }
+            // sessions, not these, and they are the app's own.
+            if !isSearching && origin == .app { localPendingChatsSection }
+            // The origin filter narrows the rows, in sections; a search reads every origin, flat.
+            let rows = filteredRows
             SessionListRowsSection(
                 viewModel: viewModel,
                 searchText: searchText,
-                sessions: viewModel.visibleSessions(searchText: searchText, selectedProjectID: selectedProjectID),
+                sessions: rows.shown,
                 emptyTitle: emptyTitle,
-                emptyDescription: isSearching ? String(localized: "Try another search or project filter.") : nil,
+                emptyDescription: emptyDescription,
                 isSearchActive: false,
                 showsMessageCount: showsMessageCount,
                 showsWorkspace: showsWorkspace,
                 selectedSessionID: nil,
-                actions: actions
+                actions: actions,
+                originFilter: isSearching ? nil : SessionOriginFilterBar.Model(
+                    selection: $origin, summaries: viewModel.originSummaries(rows.listed)),
+                groups: isSearching ? nil : viewModel.groups(rows.shown)
             )
             // A search reads the host's whole list, so it pages nothing in.
             if showsLoadMore && !isSearching { loadMoreRow }
@@ -524,7 +532,9 @@ struct HermesSessionListView: View {
         let chat = HermesSessionChat(server: entry.server, connection: entry.connection,
                                     target: .new(profile: profile, cwd: folder))
         // The row shows before the chat's create has a session for it: the placeholder stands
-        // in until the row the create's key names arrives.
+        // in until the row the create's key names arrives. It is the app's own chat, so the
+        // list comes back to that filter.
+        origin = .app
         viewModel.insertHermesPlaceholder(for: chat, animation: mutationAnimation)
         covers.chat = chat
     }
@@ -567,9 +577,23 @@ struct HermesSessionListView: View {
 
     private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// The rows the search and the project lane leave, and those of them the origin filter
+    /// shows. A search shows them all: it looks for a session wherever it began.
+    private var filteredRows: (listed: [SessionSummary], shown: [SessionSummary]) {
+        let listed = viewModel.visibleSessions(searchText: searchText, selectedProjectID: selectedProjectID)
+        return (listed, isSearching ? listed : listed.filter { viewModel.origin(of: $0) == origin })
+    }
+
     private var emptyTitle: String {
         if isSearching { return String(localized: "No matching sessions") }
-        return selectedProjectID == nil ? String(localized: "No sessions yet") : String(localized: "No sessions in this project")
+        guard selectedProjectID == nil else { return String(localized: "No sessions in this project") }
+        // A host with no session at all says so; an empty filter names what it holds.
+        return viewModel.sessions.isEmpty ? String(localized: "No sessions yet") : origin.emptyTitle
+    }
+
+    private var emptyDescription: String? {
+        if isSearching { return String(localized: "Try another search or project filter.") }
+        return selectedProjectID == nil && !viewModel.sessions.isEmpty ? origin.emptyDescription : nil
     }
 
     /// The pushed list's Profile menu, named for what it lists.

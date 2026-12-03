@@ -947,7 +947,7 @@ private struct ChatTranscriptMessageRow: View {
         // web UI), never as user bubbles — and without bubble actions, which
         // don't apply to system-emitted markers.
         if let markerKind = ChatMarkerMessageClassifier.classify(message) {
-            MarkerMessageCardView(kind: markerKind, content: message.content)
+            MarkerMessageCardView(kind: markerKind, content: message.content, displayText: Self.displayText(of: message))
         } else if let completion = HermesDelegationCompletion(message) {
             // A Hermes chat's async-delegation delivery (#1140): the host's turn, never a
             // user bubble, with the full report one tap away.
@@ -972,6 +972,12 @@ private struct ChatTranscriptMessageRow: View {
 
     private var isUserMessage: Bool {
         message.role == "user"
+    }
+
+    /// The host's short line for a system-written row (`display_metadata.display_text`).
+    private static func displayText(of message: ChatMessage) -> String? {
+        guard case .string(let text)? = message.displayMetadata?["display_text"] else { return nil }
+        return text
     }
 
     /// A reply's footer leaves the same visible gap below it as the turn's fold row

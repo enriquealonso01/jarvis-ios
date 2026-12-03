@@ -738,11 +738,22 @@ struct SessionListRowsSection: View {
     let selectedSessionID: String?
     let actions: SessionListRowActions
     var suppressEmptyState = false
+    /// JARVIS: the origin filter under the title (`SessionOriginFilterBar`), on a Hermes list
+    /// that isn't searching; nil shows none.
+    var originFilter: SessionOriginFilterBar.Model? = nil
+    /// JARVIS: `sessions` in sections (Active now, Pinned, Today, ...); nil shows them flat.
+    var groups: [SessionListGroup]? = nil
 
     var body: some View {
         sessionsHeaderRow
             .padding(.top, isSearchActive ? 16 : 28)
             .sessionsScreenListRow()
+
+        if let originFilter {
+            SessionOriginFilterBar(model: originFilter)
+                .padding(.bottom, 4)
+                .sessionsScreenListRow()
+        }
 
         if viewModel.isLoading && viewModel.sessions.isEmpty {
             sessionLoadingSkeletonRows
@@ -757,19 +768,31 @@ struct SessionListRowsSection: View {
             )
                 .padding(.horizontal, 24)
                 .sessionsScreenListRow()
+        } else if let groups {
+            ForEach(groups) { group in
+                SessionGroupHeader(group: group)
+                    .sessionsScreenListRow()
+                ForEach(group.sessions) { session in
+                    row(session)
+                }
+            }
         } else {
             ForEach(sessions) { session in
-                SessionInteractiveRow(
-                    viewModel: viewModel,
-                    session: session,
-                    showsMessageCount: showsMessageCount,
-                    showsWorkspace: showsWorkspace,
-                    selectedSessionID: selectedSessionID,
-                    actions: actions,
-                    searchText: searchText
-                )
+                row(session)
             }
         }
+    }
+
+    private func row(_ session: SessionSummary) -> some View {
+        SessionInteractiveRow(
+            viewModel: viewModel,
+            session: session,
+            showsMessageCount: showsMessageCount,
+            showsWorkspace: showsWorkspace,
+            selectedSessionID: selectedSessionID,
+            actions: actions,
+            searchText: searchText
+        )
     }
 
     private var sessionsHeaderRow: some View {
@@ -876,7 +899,9 @@ struct SessionInteractiveRow: View {
                 searchExcerpt: viewModel.searchExcerpt(for: session, searchText: searchText),
                 labelsArchived: true,
                 profileTag: viewModel.hermesShowsAllProfiles ? session.profile : nil,
-                profileLook: viewModel.hermesShowsAllProfiles ? session.profile.flatMap { viewModel.hermesBotLooks[$0] } : nil
+                profileLook: viewModel.hermesShowsAllProfiles ? session.profile.flatMap { viewModel.hermesBotLooks[$0] } : nil,
+                origin: viewModel.origin(of: session),
+                backgroundWork: viewModel.backgroundWork(for: session)
             )
         }
         .buttonStyle(.plain)

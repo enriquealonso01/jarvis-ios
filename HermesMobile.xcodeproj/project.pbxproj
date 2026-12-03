@@ -244,6 +244,8 @@
 		C0DE22000000000000000003 /* ChatHapticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE22000000000000000004 /* ChatHapticsTests.swift */; };
 		C08730000000000000000B01 /* HorizontalOverflowEdgeFadesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08730000000000000000F01 /* HorizontalOverflowEdgeFadesTests.swift */; };
 		C08800000000000000000001 /* SessionHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08800000000000000000002 /* SessionHaptics.swift */; };
+		6572DA316129A34A10E9BDAA /* SessionOriginFilterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF557F6EC201DCC8E61FBBCE /* SessionOriginFilterBar.swift */; };
+		248DE67F5C3898B991DBE7A4 /* SessionOrigin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ABD34D59250BDBB5B214F7C /* SessionOrigin.swift */; };
 		C08800000000000000000003 /* SessionHapticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08800000000000000000004 /* SessionHapticsTests.swift */; };
 		C09300000000000000000001 /* HapticButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = C09300000000000000000002 /* HapticButton.swift */; };
 		C0FF000000000000000000B1 /* CustomHeadersEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF000000000000000000B2 /* CustomHeadersEditor.swift */; };
@@ -438,6 +440,7 @@
 		A04500000000000000000001 /* AgentRunActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04500000000000000000010 /* AgentRunActivityAttributes.swift */; };
 		A04500000000000000000002 /* HermesDeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04500000000000000000011 /* HermesDeepLink.swift */; };
 		A04500000000000000000003 /* AgentLiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04500000000000000000012 /* AgentLiveActivityManager.swift */; };
+		C6EC02EB5D569E55813722CB /* JarvisActivityPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = E38D4505C88E3D9BFCFB23B6 /* JarvisActivityPush.swift */; };
 		A04500000000000000000004 /* AgentRunActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04500000000000000000010 /* AgentRunActivityAttributes.swift */; };
 		A04500000000000000000005 /* HermesDeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04500000000000000000011 /* HermesDeepLink.swift */; };
 		A04500000000000000000006 /* AgentRunLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04500000000000000000013 /* AgentRunLiveActivityWidget.swift */; };
@@ -608,6 +611,8 @@
 		559000000000000000000006 /* PushPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 559000000000000000000016 /* PushPreviewTests.swift */; };
 		C0DE88500000000000000003 /* AppLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE88500000000000000004 /* AppLockTests.swift */; };
 		71FBEF75786248D4E1C80061 /* JarvisBotRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DC76449C3FF82F8B42045A5 /* JarvisBotRoutingTests.swift */; };
+		44B922D26A9635CFF0722BDD /* JarvisActivityPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEE94A518774D1C1C32AE379 /* JarvisActivityPushTests.swift */; };
+		2AF9646CBF2591B321C1032A /* SessionOriginTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 293EB774F2AD561FA2995978 /* SessionOriginTests.swift */; };
 		559000000000000000000007 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA110C0DE000000000B002 /* Localizable.xcstrings */; };
 		34C24AA7BCF93FF795ABA446 /* JarvisSignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FBAD340D75CA90C5723A918 /* JarvisSignInView.swift */; };
 		4407997CDCBD434FFB012BB8 /* JarvisBrand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FCE8A9771A1D8E9B4DC0080 /* JarvisBrand.swift */; };
@@ -923,6 +928,8 @@
 		C0DE22000000000000000004 /* ChatHapticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHapticsTests.swift; sourceTree = "<group>"; };
 		C08730000000000000000F01 /* HorizontalOverflowEdgeFadesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HorizontalOverflowEdgeFadesTests.swift; sourceTree = "<group>"; };
 		C08800000000000000000002 /* SessionHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHaptics.swift; sourceTree = "<group>"; };
+		AF557F6EC201DCC8E61FBBCE /* SessionOriginFilterBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionOriginFilterBar.swift; sourceTree = "<group>"; };
+		5ABD34D59250BDBB5B214F7C /* SessionOrigin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionOrigin.swift; sourceTree = "<group>"; };
 		C08800000000000000000004 /* SessionHapticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHapticsTests.swift; sourceTree = "<group>"; };
 		C09300000000000000000002 /* HapticButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticButton.swift; sourceTree = "<group>"; };
 		C0FF000000000000000000B2 /* CustomHeadersEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomHeadersEditor.swift; sourceTree = "<group>"; };
@@ -1160,6 +1167,7 @@
 		A04500000000000000000010 /* AgentRunActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRunActivityAttributes.swift; sourceTree = "<group>"; };
 		A04500000000000000000011 /* HermesDeepLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesDeepLink.swift; sourceTree = "<group>"; };
 		A04500000000000000000012 /* AgentLiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLiveActivityManager.swift; sourceTree = "<group>"; };
+		E38D4505C88E3D9BFCFB23B6 /* JarvisActivityPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisActivityPush.swift; sourceTree = "<group>"; };
 		A04500000000000000000013 /* AgentRunLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentRunLiveActivityWidget.swift; sourceTree = "<group>"; };
 		A04500000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4890A0000000000000000012 /* HermesLiveActivityWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HermesLiveActivityWidget.entitlements; sourceTree = "<group>"; };
@@ -1296,6 +1304,8 @@
 		559000000000000000000016 /* PushPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushPreviewTests.swift; sourceTree = "<group>"; };
 		C0DE88500000000000000004 /* AppLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockTests.swift; sourceTree = "<group>"; };
 		4DC76449C3FF82F8B42045A5 /* JarvisBotRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisBotRoutingTests.swift; sourceTree = "<group>"; };
+		AEE94A518774D1C1C32AE379 /* JarvisActivityPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisActivityPushTests.swift; sourceTree = "<group>"; };
+		293EB774F2AD561FA2995978 /* SessionOriginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionOriginTests.swift; sourceTree = "<group>"; };
 		6FBAD340D75CA90C5723A918 /* JarvisSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisSignInView.swift; sourceTree = "<group>"; };
 		7FCE8A9771A1D8E9B4DC0080 /* JarvisBrand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisBrand.swift; sourceTree = "<group>"; };
 		04FC86A7B475930FCFB72670 /* JarvisServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisServer.swift; sourceTree = "<group>"; };
@@ -1663,6 +1673,8 @@
 				559000000000000000000016 /* PushPreviewTests.swift */,
 				C0DE88500000000000000004 /* AppLockTests.swift */,
 				4DC76449C3FF82F8B42045A5 /* JarvisBotRoutingTests.swift */,
+				AEE94A518774D1C1C32AE379 /* JarvisActivityPushTests.swift */,
+				293EB774F2AD561FA2995978 /* SessionOriginTests.swift */,
 				6A2D8E15C4B9073F1A6E2D50 /* JarvisAuraMotionTests.swift */,
 				1A2B3C4D5E6F700000000340 /* AppIntentNewChatTests.swift */,
 				1A2B3C4D5E6F700000000344 /* AppIntentNewChatInProfileTests.swift */,
@@ -1890,6 +1902,8 @@
 				A04300000000000000000013 /* SessionMutator.swift */,
 				E1046000000000000000A004 /* HermesSessionListView.swift */,
 				C08800000000000000000002 /* SessionHaptics.swift */,
+				AF557F6EC201DCC8E61FBBCE /* SessionOriginFilterBar.swift */,
+				5ABD34D59250BDBB5B214F7C /* SessionOrigin.swift */,
 				A040C0DE0000000000000002 /* ProjectCreationSheet.swift */,
 				A048C0DE0000000000000002 /* SessionRenameSheet.swift */,
 			);
@@ -2165,6 +2179,7 @@
 				A04500000000000000000010 /* AgentRunActivityAttributes.swift */,
 				A04500000000000000000011 /* HermesDeepLink.swift */,
 				A04500000000000000000012 /* AgentLiveActivityManager.swift */,
+				E38D4505C88E3D9BFCFB23B6 /* JarvisActivityPush.swift */,
 			);
 			path = LiveActivities;
 			sourceTree = "<group>";
@@ -2708,6 +2723,7 @@
 				1A0000000000000000000E07 /* QuickVoiceTranscription.swift in Sources */,
 				A04500000000000000000002 /* HermesDeepLink.swift in Sources */,
 				A04500000000000000000003 /* AgentLiveActivityManager.swift in Sources */,
+				C6EC02EB5D569E55813722CB /* JarvisActivityPush.swift in Sources */,
 				1A2B3C4D5E6F7000000000A2 /* APIClient.swift in Sources */,
 				C04000000000000000000001 /* APIClient+Sessions.swift in Sources */,
 				C04000000000000000000002 /* APIClient+Projects.swift in Sources */,
@@ -2889,6 +2905,8 @@
 				C27800000000000000000001 /* ChatGitControlsVisibilityPolicy.swift in Sources */,
 				C0DE22000000000000000001 /* ChatHaptics.swift in Sources */,
 				C08800000000000000000001 /* SessionHaptics.swift in Sources */,
+				6572DA316129A34A10E9BDAA /* SessionOriginFilterBar.swift in Sources */,
+				248DE67F5C3898B991DBE7A4 /* SessionOrigin.swift in Sources */,
 				031031031031031031031009 /* DisplayMathView.swift in Sources */,
 				031031031031031031031001 /* MarkdownMathSegmenter.swift in Sources */,
 				031031031031031031031005 /* MarkdownMathFormatter.swift in Sources */,
@@ -3193,6 +3211,8 @@
 				559000000000000000000006 /* PushPreviewTests.swift in Sources */,
 				C0DE88500000000000000003 /* AppLockTests.swift in Sources */,
 				71FBEF75786248D4E1C80061 /* JarvisBotRoutingTests.swift in Sources */,
+				44B922D26A9635CFF0722BDD /* JarvisActivityPushTests.swift in Sources */,
+				2AF9646CBF2591B321C1032A /* SessionOriginTests.swift in Sources */,
 				9C7E4B21D0A6538F2E1B7C44 /* JarvisAuraMotionTests.swift in Sources */,
 				1A2B3C4D5E6F700000000341 /* AppIntentNewChatTests.swift in Sources */,
 				1A2B3C4D5E6F700000000345 /* AppIntentNewChatInProfileTests.swift in Sources */,

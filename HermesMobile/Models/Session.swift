@@ -218,6 +218,9 @@ struct SessionSummary: Decodable, Equatable, Hashable, Identifiable {
         var isBotChat = false
         /// The Bot Chat root this row's chat caches under, falling back to its bot's copy (#1144).
         var botChatRoot: String? = nil
+        /// JARVIS: the host's `source` for the session (`hermex`, `signal`, `cli`, ...), which
+        /// the Sessions list's origin filter reads (`SessionOrigin`). Nil when the host sent none.
+        var source: String? = nil
     }
 
     var id: String {

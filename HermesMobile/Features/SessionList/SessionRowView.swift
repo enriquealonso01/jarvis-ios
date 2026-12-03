@@ -26,6 +26,12 @@ struct SessionRowView: View {
     var profileTag: String?
     /// The Bot that Profile is, when it is one: its face and title replace the bare name.
     var profileLook: HermesBotLook? = nil
+    /// JARVIS: where the session began. A call, a Signal thread and anything JARVIS opened on
+    /// its own lead their title with that origin's mark; the app's own chats carry none.
+    var origin: SessionOrigin? = nil
+    /// JARVIS: how many agents the session has working in the background. With no reply
+    /// running, the row says so where its time would be.
+    var backgroundWork = 0
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -103,7 +109,9 @@ struct SessionRowView: View {
         isCachedCopyProvisional: Bool = false,
         attentionState: SessionRowAttentionState? = nil,
         isUnread: Bool = false,
-        labelsArchived: Bool = false
+        labelsArchived: Bool = false,
+        origin: SessionOrigin? = nil,
+        backgroundWork: Int = 0
     ) -> [String] {
         var labels: [String] = []
 
@@ -119,6 +127,14 @@ struct SessionRowView: View {
 
         if session.pinned == true {
             labels.append(String(localized: "Pinned"))
+        }
+
+        if let originLabel = origin?.rowLabel {
+            labels.append(originLabel)
+        }
+
+        if backgroundWork > 0 {
+            labels.append(backgroundWorkLabel(backgroundWork))
         }
 
         if isViewingCachedData && !isCachedCopyProvisional {
@@ -138,6 +154,11 @@ struct SessionRowView: View {
         }
 
         return labels
+    }
+
+    /// "2 agents working": what a row says while agents it started are still at work.
+    static func backgroundWorkLabel(_ count: Int) -> String {
+        count == 1 ? String(localized: "1 agent working") : String(localized: "\(count) agents working")
     }
 
     private var displayTitle: String {
@@ -214,6 +235,8 @@ struct SessionRowView: View {
     private var trailingStatusSlot: some View {
         if let effectiveAttentionState {
             attentionStateText(effectiveAttentionState)
+        } else if backgroundWork > 0 {
+            backgroundWorkText
         } else if Self.lastActivityDate(for: session) != nil {
             // The timeline is only the once-a-minute trigger. `context.date` is the
             // minute's start, so a mid-minute render would read "in 38s".
@@ -224,7 +247,18 @@ struct SessionRowView: View {
     }
 
     private var showsTrailingStatus: Bool {
-        effectiveAttentionState != nil || Self.lastActivityDate(for: session) != nil
+        effectiveAttentionState != nil || backgroundWork > 0 || Self.lastActivityDate(for: session) != nil
+    }
+
+    /// The agents still working for a session whose own reply ended, in the working tint.
+    private var backgroundWorkText: some View {
+        Text(verbatim: Self.backgroundWorkLabel(backgroundWork))
+            .font(AppFont.caption(weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(SessionRowAttentionState.working.tint)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityHidden(true)
     }
 
     private var effectiveAttentionState: SessionRowAttentionState? {
@@ -247,6 +281,13 @@ struct SessionRowView: View {
 
     private var titleAndPin: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let origin, origin.rowLabel != nil {
+                Image(systemName: origin.systemImage)
+                    .font(.system(size: pinnedIconSize + 1, weight: .semibold))
+                    .foregroundStyle(origin == .call ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
+            }
+
             Text(displayTitle)
                 .font(AppFont.headline(weight: .semibold))
                 .foregroundStyle(.primary)
@@ -432,7 +473,9 @@ struct SessionRowView: View {
             isCachedCopyProvisional: isCachedCopyProvisional,
             attentionState: attentionState,
             isUnread: isUnread,
-            labelsArchived: labelsArchived
+            labelsArchived: labelsArchived,
+            origin: origin,
+            backgroundWork: backgroundWork
         ))
 
         if let metadataLabel {
