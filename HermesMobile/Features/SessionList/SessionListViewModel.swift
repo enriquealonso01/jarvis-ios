@@ -218,6 +218,12 @@ final class SessionListViewModel {
     /// that owns them (`delegation.status`), read with the live states. Written only when it
     /// changes, as the states are.
     private(set) var hermesBackgroundWork: [String: Int] = [:]
+    /// JARVIS: the chats this list just started whose own row has arrived but which no
+    /// live-state read has covered yet, by session key, each with the count of live-state reads
+    /// at its arrival. With the placeholders before them they count as active, so a chat the
+    /// user just started leads the list from its first moment, and never drops under Today,
+    /// below other busy sessions, until the host says it is working.
+    private(set) var hermesStarting: [String: Int] = [:]
     /// False once the host refused `delegation.status`.
     @ObservationIgnored private var hermesReadsDelegations = true
     /// The `delegation.status` read in flight. It runs beside the live-state read, never inside
@@ -761,9 +767,12 @@ final class SessionListViewModel {
     }
 
     /// Something is still going on in `session`: a reply runs, a question waits for the user,
-    /// or agents it started are still working.
+    /// agents it started are still working, or it is a chat this list just started and the
+    /// host has yet to say what it is doing.
     func isActive(_ session: SessionSummary) -> Bool {
-        attentionState(for: session) != nil || backgroundWork(for: session) > 0
+        if attentionState(for: session) != nil || backgroundWork(for: session) > 0 { return true }
+        guard hermes != nil, let key = Self.nonEmpty(session.sessionId) else { return false }
+        return hermesStarting[key] != nil || hermesNewChats.values.contains { $0.rowKey == key }
     }
 
     /// `sessions`, in the order given, as the list's sections (`SessionListGroup`).
@@ -2346,6 +2355,9 @@ final class SessionListViewModel {
         for (id, chat) in hermesNewChats.filter({ shown.contains($0.value.rowKey) }) {
             chat.expiry.cancel()
             hermesNewChats[id] = nil
+            // Its own row took over: it stays with the active rows until a live-state read
+            // that began after this one says what the host is doing with it.
+            hermesStarting[chat.rowKey] = hermesStatusSerial
         }
         let listed = Set(hermesListedProfiles)
         for chat in hermesNewChats.values where listed.contains(chat.profile) {
@@ -2544,7 +2556,11 @@ final class SessionListViewModel {
     /// Replaces any live-state read in flight with one read, now or after `delay`.
     private func startHermesStatusRead(_ wire: any BotTransport, after delay: Duration? = nil) {
         hermesStatusTask?.cancel(); hermesStatusTask = nil
-        guard hermesReadsStatus, hermesIsListening else { return }
+        guard hermesReadsStatus, hermesIsListening else {
+            // No read will come to settle them.
+            if !hermesStarting.isEmpty { hermesStarting = [:] }
+            return
+        }
         hermesStatusTask = Task { [weak self] in
             if let delay, (try? await Task.sleep(for: delay)) == nil { return }
             guard !Task.isCancelled, let self, self.hermesWire === wire else { return }
@@ -2576,6 +2592,10 @@ final class SessionListViewModel {
             hermesRetriesStatus = hermesRetriesStatus || !attentionStatesBySessionID.isEmpty
             setHermesStates([:])
         }
+        // A chat just started here has had a live-state read of its own now: the host's word
+        // replaces the benefit of the doubt.
+        let unsettled = hermesStarting.filter { $0.value >= serial }
+        if unsettled.count != hermesStarting.count { hermesStarting = unsettled }
         // Beside this read, never inside it: the poll below keeps its own pace.
         startHermesBackgroundWorkRead(wire)
         if attentionStatesBySessionID.isEmpty && hermesBackgroundWork.isEmpty && !hermesRetriesStatus { hermesStatusTask = nil }

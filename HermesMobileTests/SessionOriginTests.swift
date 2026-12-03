@@ -124,6 +124,37 @@ import Observation
         XCTAssertEqual(list.groups(list.sessions).first?.sessions.compactMap(\.sessionId), ["research"])
     }
 
+    func testAChatJustStartedHereLeadsTheListUntilTheHostSaysWhatItIsDoing() async {
+        let wire = HermesSessionListWire()
+        wire.pages["default"] = [0: HermesSessionPage(rows: [HermesSessionRow(id: "busy", title: "Busy", lastActive: 5)])]
+        wire.active = [.object(["session_key": .string("busy"), "status": .string("working")])]
+        let list = makeList(wire)
+        await list.openHermes()
+        await waitUntil("busy row") { list.sessions.first.flatMap { list.attentionState(for: $0) } == .working }
+
+        // New Session: its placeholder sits with the busy row, not under Today below it.
+        let chat = HermesSessionChat(server: server, connection: connection, target: .new(profile: "default"))
+        list.insertHermesPlaceholder(for: chat)
+        XCTAssertEqual(list.groups(list.sessions).map(\.kind), [.active])
+        XCTAssertEqual(list.groups(list.sessions).first?.sessions.count, 2)
+
+        // Its own row arrives while the host has yet to say what runs: still with the active rows.
+        wire.pages["default"] = [0: HermesSessionPage(rows: [
+            HermesSessionRow(id: "new", title: "Plan the trip", lastActive: 9),
+            HermesSessionRow(id: "busy", title: "Busy", lastActive: 5)
+        ])]
+        wire.holdsStatus = true
+        list.noteHermesNewChat(id: chat.id, key: "new")
+        await waitUntil("the new chat's own row") { list.sessions.contains { $0.title == "Plan the trip" } }
+        XCTAssertEqual(list.groups(list.sessions).first?.sessions.compactMap(\.sessionId), ["new", "busy"])
+
+        // The live-state read that follows lists no run for it: it settles under its day.
+        wire.holdsStatus = false
+        wire.release()
+        await waitUntil("settled") { list.hermesStarting.isEmpty }
+        XCTAssertEqual(list.groups(list.sessions).first?.sessions.compactMap(\.sessionId), ["busy"])
+    }
+
     func testEveryLiveStateReadSettlesTheLiveActivities() async {
         let wire = HermesSessionListWire()
         wire.pages["default"] = [0: HermesSessionPage(rows: [HermesSessionRow(id: "a", title: "A", lastActive: 1)])]
