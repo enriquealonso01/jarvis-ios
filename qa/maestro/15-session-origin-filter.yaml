@@ -104,7 +104,9 @@ name: 15 sessions origin filter opens on the app chats
       - extendedWaitUntil:
           visible: New Session
           timeout: 5000
+# The list polls a busy row every five seconds, and the stub host can take a few more to end
+# the turn on a slow runner (run 47021333155 failed this wait at 10 s).
 - extendedWaitUntil:
     notVisible: Origin filter QA fifteen.*(Working|Waiting for approval|Needs input).*
-    timeout: 10000
+    timeout: 30000
 - takeScreenshot: 15-settled

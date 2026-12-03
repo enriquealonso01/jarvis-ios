@@ -220,6 +220,12 @@ final class SessionListViewModel {
     private(set) var hermesBackgroundWork: [String: Int] = [:]
     /// False once the host refused `delegation.status`.
     @ObservationIgnored private var hermesReadsDelegations = true
+    /// The `delegation.status` read in flight. It runs beside the live-state read, never inside
+    /// it: a slow answer must not hold back the poll that clears a finished row's "Working".
+    @ObservationIgnored private var hermesDelegationTask: Task<Void, Never>?
+    /// Bumped by each `delegation.status` read and each pause, so only the newest read's end
+    /// frees the slot for the next one.
+    @ObservationIgnored private var hermesDelegationSerial = 0
     /// JARVIS: the sessions this list saw titled as a call, so a call renamed later stays
     /// under Calls (`SessionOrigin`). Nil on webui.
     @ObservationIgnored private var hermesCallMemory: JarvisCallSessionMemory?
@@ -1895,6 +1901,7 @@ final class SessionListViewModel {
         hermesDebounceTask?.cancel(); hermesDebounceTask = nil
         hermesUserReloadTask?.cancel(); hermesUserReloadTask = nil
         hermesStatusTask?.cancel(); hermesStatusTask = nil
+        hermesDelegationTask?.cancel(); hermesDelegationTask = nil; hermesDelegationSerial += 1
     }
 
     /// The list left the screen for good, or the app went to the background.
@@ -2569,26 +2576,41 @@ final class SessionListViewModel {
             hermesRetriesStatus = hermesRetriesStatus || !attentionStatesBySessionID.isEmpty
             setHermesStates([:])
         }
-        await readHermesBackgroundWork(wire)
-        guard current() else { return }
+        // Beside this read, never inside it: the poll below keeps its own pace.
+        startHermesBackgroundWorkRead(wire)
         if attentionStatesBySessionID.isEmpty && hermesBackgroundWork.isEmpty && !hermesRetriesStatus { hermesStatusTask = nil }
         else { startHermesStatusRead(wire, after: hermes.statusPollInterval) }
     }
 
-    /// One `delegation.status`: the agents still working, counted under the session that owns
-    /// each. A host without the method is asked once; any other failure shows none.
-    private func readHermesBackgroundWork(_ wire: any BotTransport) async {
+    /// Starts one `delegation.status` read unless one is already out.
+    private func startHermesBackgroundWorkRead(_ wire: any BotTransport) {
         guard hermesReadsDelegations else { return setHermesBackgroundWork([:]) }
-        let serial = hermesStatusSerial
+        guard hermesDelegationTask == nil, hermesIsListening else { return }
+        hermesDelegationSerial += 1
+        let serial = hermesDelegationSerial
+        hermesDelegationTask = Task { [weak self] in
+            await self?.readHermesBackgroundWork(wire)
+            guard let self, self.hermesDelegationSerial == serial else { return }
+            self.hermesDelegationTask = nil
+        }
+    }
+
+    /// One `delegation.status`: the agents still working, counted under the session that owns
+    /// each. A host without the method is asked once; any other failure shows none. Agents
+    /// found while no live-state poll is pending start one, so their rows stay current until
+    /// the last agent is done.
+    private func readHermesBackgroundWork(_ wire: any BotTransport) async {
         do {
             let reply = try await wire.call(.delegationStatus)
-            guard !Task.isCancelled, hermesWire === wire, serial == hermesStatusSerial else { return }
+            guard !Task.isCancelled, hermesWire === wire else { return }
             setHermesBackgroundWork(SessionRowAttentionState.hermesBackgroundWork(reply["active"].list ?? []))
         } catch {
-            guard !Task.isCancelled, hermesWire === wire, serial == hermesStatusSerial else { return }
+            guard !Task.isCancelled, hermesWire === wire else { return }
             if error as? BotFailure == .rejected(-32601) || error as? BotFailure == .unsupported { hermesReadsDelegations = false }
             setHermesBackgroundWork([:])
         }
+        guard let hermes, !hermesBackgroundWork.isEmpty, hermesStatusTask == nil, hermesIsListening else { return }
+        startHermesStatusRead(wire, after: hermes.statusPollInterval)
     }
 
     private func setHermesBackgroundWork(_ work: [String: Int]) {
