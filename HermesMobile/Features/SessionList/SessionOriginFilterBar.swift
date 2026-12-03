@@ -4,7 +4,8 @@ import SwiftUI
 /// App first and selected when the list opens, so the list leads with the chats the user
 /// started by hand. Each chip counts its loaded rows and shows a dot while one of them is busy
 /// or unread, so nothing that needs a look hides behind a filter. A search drops the bar and
-/// looks through every origin.
+/// looks through every origin. A chip is its name and count alone, and the dot sits on its
+/// corner, so all four fit an iPhone's width side by side; larger text scrolls them.
 struct SessionOriginFilterBar: View {
     /// The selected origin and what each chip shows.
     struct Model {
@@ -35,10 +36,7 @@ struct SessionOriginFilterBar: View {
                 model.selection.wrappedValue = origin
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: origin.systemImage)
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
+            HStack(spacing: 5) {
                 Text(verbatim: origin.title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -48,18 +46,23 @@ struct SessionOriginFilterBar: View {
                         .monospacedDigit()
                         .opacity(0.65)
                 }
-                if summary.needsAttention && !isSelected {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 12)
             .frame(minHeight: 34)
             .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
             .background(chipFill(isSelected: isSelected), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.accentColor.opacity(isSelected ? 0.45 : 0), lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                if summary.needsAttention && !isSelected {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                        .offset(x: 1, y: -1)
+                        .accessibilityHidden(true)
+                }
+            }
             // A 44-point target around the 34-point chip.
             .frame(minHeight: 44)
             .contentShape(Rectangle())
