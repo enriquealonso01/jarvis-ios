@@ -1316,6 +1316,8 @@ import SwiftData
     var active: [BotJSON] = []
     /// `delegation.status`'s `active` list: the subagents still running, each with its owner.
     var delegations: [BotJSON] = []
+    /// While true, `session.active_list` waits for `release()`, answering what it held when asked.
+    var holdsStatus = false
     var profiles = ["default", "research"]
     var current = "default"
     /// Profiles the host no longer has: 4064 over the socket, 404 over REST.
@@ -1362,7 +1364,10 @@ import SwiftData
         case "session.most_recent":
             if removed.contains(params["profile"]?.text ?? "") { throw BotFailure.rejected(4064) }
             return .object(["session_id": .null])
-        case "session.active_list": return .object(["sessions": .array(active)])
+        case "session.active_list":
+            let reply = BotJSON.object(["sessions": .array(active)])
+            if holdsStatus { await withCheckedContinuation { held.append($0) } }
+            return reply
         case "delegation.status": return .object(["active": .array(delegations)])
         case "profiles.list": return .object(["profiles": .array(profiles.map { .object(["name": .string($0)]) })])
         case "session.delete": return .object([:])
