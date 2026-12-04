@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import Security
 
 /// Bridges App Intents (which run outside the SwiftUI view tree) into the app's existing
 /// deep-link router. An intent writes a `hermes-agent://…` URL here; `ContentView` observes
@@ -94,6 +95,48 @@ struct NewChatInProfileIntent: AppIntent {
     }
 }
 
+/// "Call JARVIS" — the Action button, Shortcuts and Siri place the Calls tab's direct CallKit call
+/// (`CallManager.placeDirectCall`) without opening the app: the native call screen is the UI, so
+/// it works from the Lock Screen. A run while a call is already live asks for nothing more and
+/// ends without an error. The call asks for the microphone itself, and that prompt cannot show
+/// while locked: grant it once from the app first.
+///
+/// Before the first unlock after a restart the Keychain can't give the voice Bearer, and the call
+/// would dial and fail claiming the user is signed out. The run refuses with the real reason
+/// instead, and no call is asked for.
+struct CallJarvisIntent: AppIntent {
+    static var title: LocalizedStringResource = "Call JARVIS"
+    static var description = IntentDescription("Call JARVIS without opening the app.")
+
+    /// Never foregrounds the app: the call screen is what the user sees.
+    static var openAppWhenRun: Bool = false
+
+    /// The call's manager, and what the Keychain answers for the voice Bearer. Nil when the
+    /// system runs the intent: `CallManager.shared` and the real Keychain. A test sets its own.
+    var calls: CallManager?
+    var keychainStatus: OSStatus?
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let status = keychainStatus ?? JarvisVoiceAuth.storedTokensStatus()
+        if JarvisCallBearerGate.decide(keychainStatus: status) == .unlockFirst {
+            throw CallJarvisRefusal(reason: JarvisCallBearerGate.unlockFirstLine)
+        }
+        await (calls ?? .shared).placeDirectCall()
+        return .result()
+    }
+}
+
+/// A run with no call to say why it did nothing: the system shows this reason in place of
+/// its check mark.
+struct CallJarvisRefusal: Error, CustomLocalizedStringResourceConvertible, LocalizedError {
+    let reason: String
+
+    /// Already the call stack's line.
+    var localizedStringResource: LocalizedStringResource { LocalizedStringResource(stringLiteral: reason) }
+    var errorDescription: String? { reason }
+}
+
 /// Registers Hermex's App Shortcuts. iOS discovers this conformance automatically at build
 /// time — it does not need to be referenced from the `App` struct. Exposing the intent here
 /// is what makes "New Chat" appear in the Shortcuts app, Spotlight, and Siri, and assignable
@@ -137,6 +180,16 @@ struct HermexShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "New Chat in Profile",
             systemImageName: "person.crop.circle.badge.plus"
+        )
+        AppShortcut(
+            intent: CallJarvisIntent(),
+            phrases: [
+                "Call \(.applicationName)",
+                "Start a \(.applicationName) call",
+                "Phone \(.applicationName)"
+            ],
+            shortTitle: "Call JARVIS",
+            systemImageName: "phone.fill"
         )
     }
 }

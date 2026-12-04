@@ -273,6 +273,10 @@ enum JarvisCallBearerGate: Equatable {
     static func decide(keychainStatus: OSStatus) -> JarvisCallBearerGate {
         keychainStatus == errSecInteractionNotAllowed ? .unlockFirst : .proceed
     }
+
+    /// What the user is told: the call log's reason when a call ends at the gate, and the line a
+    /// Shortcut that could not call shows in its place.
+    static let unlockFirstLine = "Unlock your iPhone once after a restart, then JARVIS can call."
 }
 
 /// One spoken line on the call's audio (the "Unlock once, sir." of a call answered before the
