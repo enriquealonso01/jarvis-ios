@@ -1,16 +1,13 @@
-import CallKit
 import Security
 import XCTest
 @testable import HermesMobile
 
-/// Stands in for CallKit in a test: remembers each start it is asked for, and never answers,
+/// Stands in for CallKit in a test: remembers each call it is asked to start, and never answers,
 /// so the call stays dialing the way it does until CallKit takes the action.
 private final class CallKitStandIn {
     private(set) var starts: [UUID] = []
 
-    func request(_ transaction: CXTransaction, completion: @escaping @Sendable (Error?) -> Void) {
-        if let start = transaction.action as? CXStartCallAction { starts.append(start.callUUID) }
-    }
+    func request(_ call: UUID, completion: @escaping @Sendable (Error?) -> Void) { starts.append(call) }
 }
 
 /// "Call JARVIS" (App Shortcut): a run places the Calls tab's direct call through

@@ -97,8 +97,8 @@ final class CallManager: NSObject, ObservableObject {
         let scheduledBy: String?
     }
 
-    /// What an outgoing call asks CallKit: the start-call transaction, and whether CallKit took it.
-    typealias StartRequest = (_ transaction: CXTransaction, _ completion: @escaping @Sendable (Error?) -> Void) -> Void
+    /// What an outgoing call asks CallKit: the call to start, and whether CallKit took it.
+    typealias StartRequest = (_ call: UUID, _ completion: @escaping @Sendable (Error?) -> Void) -> Void
 
     /// `startRequest` answers an outgoing call's start request in place of CallKit, so
     /// `placeDirectCall` runs in a test without a provider or a call.
@@ -281,7 +281,6 @@ final class CallManager: NSObject, ObservableObject {
         let handle = CXHandle(type: .generic, value: "JARVIS")
         let start = CXStartCallAction(call: uuid, handle: handle)
         start.isVideo = false
-        let transaction = CXTransaction(action: start)
         let answered: @Sendable (Error?) -> Void = { [weak self] error in
             Task { @MainActor in
                 if let error {
@@ -292,9 +291,9 @@ final class CallManager: NSObject, ObservableObject {
             }
         }
         if let startRequest {
-            startRequest(transaction, answered)
+            startRequest(uuid, answered)
         } else {
-            callController?.request(transaction, completion: answered)
+            callController?.request(CXTransaction(action: start), completion: answered)
         }
     }
 
