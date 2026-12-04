@@ -16,7 +16,8 @@ import UIKit
 ///     (iOS kills the app otherwise), then connect WebRTC asynchronously.
 @MainActor
 final class CallManager: NSObject, ObservableObject {
-    static let shared = CallManager()
+    /// The live manager: its calls are placed through CallKit.
+    static let shared = CallManager(requestingStartWith: nil)
 
     @Published var lastPayload: VoIPPayload?
     @Published var activeCallUUID: UUID?
@@ -96,9 +97,17 @@ final class CallManager: NSObject, ObservableObject {
         let scheduledBy: String?
     }
 
-    override private init() {
+    /// What an outgoing call asks CallKit: the start-call transaction, and whether CallKit took it.
+    typealias StartRequest = (_ transaction: CXTransaction, _ completion: @escaping @Sendable (Error?) -> Void) -> Void
+
+    /// `startRequest` answers an outgoing call's start request in place of CallKit, so
+    /// `placeDirectCall` runs in a test without a provider or a call.
+    init(requestingStartWith startRequest: StartRequest?) {
+        self.startRequest = startRequest
         super.init()
     }
+
+    private let startRequest: StartRequest?
 
     // MARK: PushKit registration
 
@@ -245,6 +254,7 @@ final class CallManager: NSObject, ObservableObject {
     /// action ourselves and dial the voice gateway immediately (no VoIP
     /// push involved). This is the path that works before the APNs p8 is
     /// installed, and it reuses the exact same WebRTC connect as answering.
+    /// While a call is already live it asks CallKit for nothing: one call at a time.
     func placeDirectCall() async {
         guard activeCallUUID == nil else { return } // one call at a time
         let uuid = UUID()
@@ -262,14 +272,17 @@ final class CallManager: NSObject, ObservableObject {
             scheduledBy: "ios-app-direct")
         logEntryID = CallLogStore.shared.add(reason: "JARVIS call (from iOS app)", outgoing: true)
         isCallAudioActive = false
-        setupCallUI()
-        refreshProviderConfigurationForLiveKit()
+        // CallKit's start needs the provider; a test's request (below) answers itself, with no call.
+        if startRequest == nil {
+            setupCallUI()
+            refreshProviderConfigurationForLiveKit()
+        }
         callState = "dialing"
         let handle = CXHandle(type: .generic, value: "JARVIS")
         let start = CXStartCallAction(call: uuid, handle: handle)
         start.isVideo = false
         let transaction = CXTransaction(action: start)
-        callController?.request(transaction) { [weak self] error in
+        let answered: @Sendable (Error?) -> Void = { [weak self] error in
             Task { @MainActor in
                 if let error {
                     self?.handleConnectionFailure(error.localizedDescription)
@@ -277,6 +290,11 @@ final class CallManager: NSObject, ObservableObject {
                 // On success we wait for perform(_:CXStartCallAction) — the
                 // actual WebRTC dial happens there (CallKit contract).
             }
+        }
+        if let startRequest {
+            startRequest(transaction, answered)
+        } else {
+            callController?.request(transaction, completion: answered)
         }
     }
 
@@ -795,7 +813,7 @@ extension CallManager: LiveKitCallClientDelegate {
             localLine = line
             line.speak("Unlock once, sir.") { [weak self] in
                 guard let self, self.activeCallUUID == uuid else { return }
-                self.handleConnectionFailure("Unlock your iPhone once after a restart, then JARVIS can call.",
+                self.handleConnectionFailure(JarvisCallBearerGate.unlockFirstLine,
                                              outcome: "failed: locked since restart")
             }
             return
