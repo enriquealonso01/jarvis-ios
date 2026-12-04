@@ -99,7 +99,7 @@ private final class CallKitStandIn {
     }
 
     func testBeforeTheFirstUnlockTheRunRefusesAndQueuesNoLink() async {
-        let intent = CallJarvisIntent()
+        var intent = CallJarvisIntent()
         intent.keychainStatus = errSecInteractionNotAllowed // what the Keychain answers then
 
         var thrown: Error?
