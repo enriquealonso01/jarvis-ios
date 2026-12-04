@@ -129,6 +129,25 @@ enum HermesDeepLink {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// Host for "call JARVIS", the Call JARVIS App Intent's hand-off. The intent brings the app
+    /// forward and queues this link; the view layer asks `JarvisCallStarter` for the call, which
+    /// starts once the app is active. CallKit refuses a start asked for from the background
+    /// (error 6), so the intent never dials itself.
+    static let callJarvisHost = "call-jarvis"
+
+    /// `hermes-agent://call-jarvis` (scheme follows the active build, e.g. `-branch`).
+    static var callJarvisURL: URL? {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = callJarvisHost
+        return components.url
+    }
+
+    static func isCallJarvisURL(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == scheme
+            && url.host?.lowercased() == callJarvisHost
+    }
+
     /// Server-owned webui destination, shared by notification and Live Activity taps.
     /// The main app's WebuiPushDestination parses it and owns sign-in/server routing.
     static func webuiSessionURL(server: URL, sessionID: String) -> URL? {
