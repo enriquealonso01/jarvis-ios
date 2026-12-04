@@ -623,6 +623,7 @@
 		ABBBCBD884874768A27C79D1 /* CallManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505D71E8E8F417F68FF621F8 /* CallManager.swift */; };
 		2C2099675761BCDE29536BA2 /* CallLogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5099445758FC386999C4A641 /* CallLogStore.swift */; };
 		762A0408D4EF7D307456FBCC /* CallsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 121CCC40E57CCDB82BE91102 /* CallsView.swift */; };
+		DB023160BEA8D5808970315D /* JarvisCallStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F874946E1C666DA5D9FA129 /* JarvisCallStarter.swift */; };
 		CE8DF23DE7AC528467C6F1CB /* JarvisVoiceScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81D3017773C6ACBE0508328D /* JarvisVoiceScreen.swift */; };
 		3E91B7C04A2F58D6E0B14C88 /* JarvisAuraVisualizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F3C1A90B2D64E77A1C05F42 /* JarvisAuraVisualizer.swift */; };
 		9C7E4B21D0A6538F2E1B7C44 /* JarvisAuraMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2D8E15C4B9073F1A6E2D50 /* JarvisAuraMotionTests.swift */; };
@@ -1319,6 +1320,7 @@
 		4C4B00000000000000000005 /* JarvisCallMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisCallMediaTests.swift; sourceTree = "<group>"; };
 		5099445758FC386999C4A641 /* CallLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLogStore.swift; sourceTree = "<group>"; };
 		121CCC40E57CCDB82BE91102 /* CallsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallsView.swift; sourceTree = "<group>"; };
+		8F874946E1C666DA5D9FA129 /* JarvisCallStarter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisCallStarter.swift; sourceTree = "<group>"; };
 		81D3017773C6ACBE0508328D /* JarvisVoiceScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisVoiceScreen.swift; sourceTree = "<group>"; };
 		8F3C1A90B2D64E77A1C05F42 /* JarvisAuraVisualizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisAuraVisualizer.swift; sourceTree = "<group>"; };
 		6A2D8E15C4B9073F1A6E2D50 /* JarvisAuraMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisAuraMotionTests.swift; sourceTree = "<group>"; };
@@ -2296,6 +2298,7 @@
 				81D3017773C6ACBE0508328D /* JarvisVoiceScreen.swift */,
 				8F3C1A90B2D64E77A1C05F42 /* JarvisAuraVisualizer.swift */,
 				121CCC40E57CCDB82BE91102 /* CallsView.swift */,
+				8F874946E1C666DA5D9FA129 /* JarvisCallStarter.swift */,
 				5099445758FC386999C4A641 /* CallLogStore.swift */,
 				505D71E8E8F417F68FF621F8 /* CallManager.swift */,
 				1344A9C7F3B9612C941C4133 /* WebRTCClient.swift */,
@@ -2622,6 +2625,7 @@
 				CE8DF23DE7AC528467C6F1CB /* JarvisVoiceScreen.swift in Sources */,
 				3E91B7C04A2F58D6E0B14C88 /* JarvisAuraVisualizer.swift in Sources */,
 				762A0408D4EF7D307456FBCC /* CallsView.swift in Sources */,
+				DB023160BEA8D5808970315D /* JarvisCallStarter.swift in Sources */,
 				2C2099675761BCDE29536BA2 /* CallLogStore.swift in Sources */,
 				ABBBCBD884874768A27C79D1 /* CallManager.swift in Sources */,
 				504955B59FF4C26CEF099DCD /* WebRTCClient.swift in Sources */,

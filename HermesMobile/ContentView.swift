@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var pendingLinks = PendingLinks()
     @State private var didCheckInitialPendingShare = false
     @State private var intentRouter = AppIntentRouter.shared
+    @State private var callStarter = JarvisCallStarter.shared
     @AppStorage(BotModeGate.isEnabledKey) private var isBotModeEnabled = false
     @ObservedObject private var voice = JarvisVoicePresenter.shared
 
@@ -27,6 +28,12 @@ struct ContentView: View {
             .onChange(of: intentRouter.pendingDeepLink) {
                 // Warm launch: the intent set the deep link after the view appeared.
                 drainPendingIntentDeepLink()
+            }
+            .task(id: callStarter.wantsCall && scenePhase == .active) {
+                // The Call JARVIS Shortcut's call. CallKit takes a start only from the foreground
+                // (error 6 otherwise), so it waits here until the app is active, then starts once.
+                guard callStarter.wantsCall, scenePhase == .active else { return }
+                await callStarter.startIfNone(calls: CallManager.shared)
             }
             .onChange(of: authManager.state) {
                 // A held conversation link resolves again once sign-in or a server switch
@@ -130,6 +137,12 @@ struct ContentView: View {
         // A tapped approval notification: the Sessions list opens the Approvals page.
         if HermesDeepLink.isApprovalsURL(url) {
             JarvisApprovalsStore.shared.wantsOpen = true
+            return
+        }
+        // The Call JARVIS Shortcut's link, queued by the intent that brought the app forward. It
+        // replaces no held link: the call starts from the root's task once the app is active.
+        if HermesDeepLink.isCallJarvisURL(url) {
+            JarvisCallStarter.shared.request()
             return
         }
         Task { await AgentLiveActivityManager.shared.dismissFinishedActivity(from: url) }

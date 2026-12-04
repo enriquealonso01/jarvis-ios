@@ -96,24 +96,26 @@ struct NewChatInProfileIntent: AppIntent {
 }
 
 /// "Call JARVIS" — the Action button, Shortcuts and Siri place the Calls tab's direct CallKit call
-/// (`CallManager.placeDirectCall`) without opening the app: the native call screen is the UI, so
-/// it works from the Lock Screen. A run while a call is already live asks for nothing more and
-/// ends without an error. The call asks for the microphone itself, and that prompt cannot show
-/// while locked: grant it once from the app first.
+/// (`CallManager.placeDirectCall`). CallKit takes a start only from an app in the foreground: a run
+/// that stayed in the background failed with error 6 on every press (build 111). So the run brings
+/// the app forward and queues `HermesDeepLink.callJarvisURL`, and the view layer places the call
+/// once the app is active (`JarvisCallStarter`); the native call screen is then what the user sees.
+/// A run while a call is already live asks for nothing more and ends without an error. The call
+/// asks for the microphone itself, and can: the phone is unlocked by then, as opening the app needs.
 ///
 /// Before the first unlock after a restart the Keychain can't give the voice Bearer, and the call
 /// would dial and fail claiming the user is signed out. The run refuses with the real reason
-/// instead, and no call is asked for.
+/// instead, and queues no link.
 struct CallJarvisIntent: AppIntent {
     static var title: LocalizedStringResource = "Call JARVIS"
-    static var description = IntentDescription("Call JARVIS without opening the app.")
+    static var description = IntentDescription("Call JARVIS.")
 
-    /// Never foregrounds the app: the call screen is what the user sees.
-    static var openAppWhenRun: Bool = false
+    /// Brings the app forward: CallKit refuses the start of an app that is not in the foreground
+    /// (`CXErrorCodeRequestTransactionError.invalidAction`, error 6).
+    static var openAppWhenRun: Bool = true
 
-    /// The call's manager, and what the Keychain answers for the voice Bearer. Nil when the
-    /// system runs the intent: `CallManager.shared` and the real Keychain. A test sets its own.
-    var calls: CallManager?
+    /// What the Keychain answers for the voice Bearer. Nil when the system runs the intent: the
+    /// real Keychain. A test sets its own.
     var keychainStatus: OSStatus?
 
     @MainActor
@@ -122,7 +124,7 @@ struct CallJarvisIntent: AppIntent {
         if JarvisCallBearerGate.decide(keychainStatus: status) == .unlockFirst {
             throw CallJarvisRefusal(reason: JarvisCallBearerGate.unlockFirstLine)
         }
-        await (calls ?? .shared).placeDirectCall()
+        AppIntentRouter.shared.requestDeepLink(HermesDeepLink.callJarvisURL)
         return .result()
     }
 }
