@@ -47,6 +47,26 @@ final class JarvisCallMediaTests: XCTestCase {
         XCTAssertEqual(JarvisVoiceAPI.grant(status: 500, body: Data()), .failure(.http(500)))
     }
 
+    func testCallFromAChatNamesTheChat() {
+        let body = JarvisVoiceAPI.grantBody(reason: "", chat: CallChatLink(profile: "ios", session: "20261206_abc"))
+        XCTAssertEqual(body["surface"] as? String, "ios")
+        let chat = body["chat"] as? [String: String]
+        XCTAssertEqual(chat?["profile"], "ios")
+        XCTAssertEqual(chat?["session"], "20261206_abc")
+    }
+
+    func testCallFromElsewhereNamesNoChat() {
+        XCTAssertNil(JarvisVoiceAPI.grantBody(reason: "")["chat"])
+        XCTAssertNil(JarvisVoiceAPI.grantBody(reason: "JARVIS call")["chat"])
+    }
+
+    func testChatWithoutAProfileIsTheDefaultProfile() {
+        for profile in [nil, ""] as [String?] {
+            let chat = JarvisVoiceAPI.grantBody(reason: "", chat: CallChatLink(profile: profile, session: "k"))["chat"] as? [String: String]
+            XCTAssertEqual(chat?["profile"], "default")
+        }
+    }
+
     // MARK: Agent state
 
     func testAgentStateDrivesTheVoiceScreen() {

@@ -8,10 +8,11 @@ final class JarvisVoicePresenter: ObservableObject {
 
     /// Opens the voice screen and, when no call is live, starts one. The conversation is a
     /// CallKit call (`CallManager.placeDirectCall`), so it keeps going with the screen locked.
-    func startConversation() {
+    /// `chat` is the chat whose voice button asked: the host joins the call to it.
+    func startConversation(chat: CallChatLink? = nil) {
         isPresented = true
         guard CallManager.shared.activeCallUUID == nil else { return }
-        Task { await CallManager.shared.placeDirectCall() }
+        Task { await CallManager.shared.placeDirectCall(chat: chat) }
     }
 
     func reopen() { isPresented = true }
@@ -239,7 +240,7 @@ struct JarvisVoiceScreen: View {
             } else {
                 roundButton(systemImage: "phone.fill", fill: JarvisBrand.jarvisCyan,
                             label: phase == .ready ? "Start" : "Try again", id: "voice.startButton") {
-                    Task { await manager.placeDirectCall() }
+                    Task { await manager.placeDirectCall(chat: manager.redialChat) }
                 }
             }
         }
