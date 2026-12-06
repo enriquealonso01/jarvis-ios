@@ -45,6 +45,8 @@ final class CallManager: NSObject, ObservableObject {
     private var localLine: JarvisLocalLine?
     /// lastPayload of the call currently being answered (read before WebRTC connect)
     private(set) var pendingAnswerPayload: VoIPPayload?
+    /// The chat of the last call placed (nil after a push), so the voice screen's redial stays in it.
+    private(set) var redialChat: CallChatLink?
     /// Call-log bookkeeping for the live call (entry id + wall-clock start).
     private var logEntryID: String?
     private var callStart: Date?
@@ -95,6 +97,8 @@ final class CallManager: NSObject, ObservableObject {
         let callID: String
         let gatewayWS: String
         let scheduledBy: String?
+        /// The chat a direct call was started from; a push never carries one.
+        var chat: CallChatLink? = nil
     }
 
     /// What an outgoing call asks CallKit: the call to start, and whether CallKit took it.
@@ -170,6 +174,7 @@ final class CallManager: NSObject, ObservableObject {
         update.supportsHolding = true
 
         lastPayload = p
+        redialChat = nil
         refreshProviderConfigurationForLiveKit()
         // Post-end redelivery guard: a push for a call that JUST ended (in any
         // direction) must not ring the phone again — whether we're idle OR in
@@ -255,10 +260,12 @@ final class CallManager: NSObject, ObservableObject {
     /// push involved). This is the path that works before the APNs p8 is
     /// installed, and it reuses the exact same WebRTC connect as answering.
     /// While a call is already live it asks CallKit for nothing: one call at a time.
-    func placeDirectCall() async {
+    /// `chat` is the chat whose voice button started the call; nil from anywhere else.
+    func placeDirectCall(chat: CallChatLink? = nil) async {
         guard activeCallUUID == nil else { return } // one call at a time
         let uuid = UUID()
         activeCallUUID = uuid
+        redialChat = chat
         // NO reason on direct outgoing calls: the gateway reserves a
         // non-empty request_data.reason for JARVIS-INITIATED calls (VoIP
         // push bridge /call). A direct call that carried a reason got the
@@ -269,7 +276,8 @@ final class CallManager: NSObject, ObservableObject {
             reason: "",
             callID: uuid.uuidString.prefix(8).description,
             gatewayWS: "/voice-gw",
-            scheduledBy: "ios-app-direct")
+            scheduledBy: "ios-app-direct",
+            chat: chat)
         logEntryID = CallLogStore.shared.add(reason: "JARVIS call (from iOS app)", outgoing: true)
         isCallAudioActive = false
         // CallKit's start needs the provider; a test's request (below) answers itself, with no call.
@@ -837,7 +845,7 @@ extension CallManager: LiveKitCallClientDelegate {
         client.setHeld(isCallHeld)
         media = client
         do {
-            try await client.start(reason: payload.reason)
+            try await client.start(reason: payload.reason, chat: payload.chat)
         } catch {
             client.hangup()
             if media === client { media = nil }

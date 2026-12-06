@@ -126,6 +126,13 @@ enum JarvisCallMediaFlag {
     }
 }
 
+/// The chat a call was started from: its Hermes Profile and stored session key. The host joins
+/// the call to that chat, so the call is the same conversation in voice.
+struct CallChatLink: Equatable, Sendable {
+    let profile: String?
+    let session: String
+}
+
 /// `POST /voice/token` and `POST /voice/hangup` on the JARVIS host, with the voice Bearer
 /// (`JarvisVoiceAuth`) and `X-JV: 1`.
 @MainActor
@@ -173,11 +180,21 @@ enum JarvisVoiceAPI {
         }
     }
 
-    /// A room for this call. A 401 gets one fresh Bearer and one retry.
-    static func requestGrant(reason: String, path: String) async throws -> Grant {
+    /// The `/voice/token` body: `surface`, a `reason` only when there is one, and the `chat` a
+    /// call started from (`{"profile", "session"}`, the general Profile as `default`).
+    nonisolated static func grantBody(reason: String, chat: CallChatLink? = nil) -> [String: Any] {
         var body: [String: Any] = ["surface": "ios"]
         if !reason.isEmpty { body["reason"] = reason }
-        let json = try JSONSerialization.data(withJSONObject: body)
+        if let chat {
+            let profile = chat.profile.flatMap { $0.isEmpty ? nil : $0 } ?? "default"
+            body["chat"] = ["profile": profile, "session": chat.session]
+        }
+        return body
+    }
+
+    /// A room for this call. A 401 gets one fresh Bearer and one retry.
+    static func requestGrant(reason: String, chat: CallChatLink? = nil, path: String) async throws -> Grant {
+        let json = try JSONSerialization.data(withJSONObject: grantBody(reason: reason, chat: chat))
         var bearer = try await JarvisVoiceAuth.shared.validAccessToken()
         for attempt in 0..<2 {
             let (status, data) = try await post(path, json: json, bearer: bearer, timeout: 15)

@@ -114,10 +114,10 @@ final class LiveKitCallClient: CallMediaClient {
 
     /// Asks the host for a room, joins it, publishes the microphone and waits for the agent to
     /// answer (at most `answerDeadline` after joining). Throws the reason the call screen shows.
-    func start(reason: String) async throws {
+    func start(reason: String, chat: CallChatLink? = nil) async throws {
         isStarting = true
         defer { isStarting = false }
-        let grant = try await JarvisVoiceAPI.requestGrant(reason: reason, path: config.tokenPath)
+        let grant = try await JarvisVoiceAPI.requestGrant(reason: reason, chat: chat, path: config.tokenPath)
         callID = grant.callID
         try checkStillWanted()
         try await room.registerTextStreamHandler(for: Self.transcriptionTopic) { [weak self] reader, sender in

@@ -1156,7 +1156,8 @@ struct ChatView: View {
                         if isHermesSession {
                             ChatToolbarActionSlot {
                                 Button {
-                                    JarvisVoicePresenter.shared.startConversation()
+                                    JarvisVoicePresenter.shared.startConversation(
+                                        chat: viewModel.hermesSessionLink.map { CallChatLink(profile: $0.profile, session: $0.key) })
                                 } label: {
                                     Label("Voice", systemImage: "waveform")
                                 }
