@@ -86,7 +86,8 @@ final class HermesTranscriptProjectionTests: XCTestCase {
     // MARK: The rest of a duplicated turn
 
     /// The tool rows and the thoughts of a turn the host stored twice still group as before:
-    /// before the reply that follows them, named by the call a copy declared, each thought once.
+    /// the thought before the reply it rides, the tool rows before the reply that follows them,
+    /// named by the call a copy declared, and each thought once.
     func testToolRowsAndThoughtsOfADuplicatedTurnStillGroup() {
         let projected = HermesTranscriptProjection.project([
             row(1, "user", "List the files", at: 1),
@@ -98,12 +99,12 @@ final class HermesTranscriptProjectionTests: XCTestCase {
         ], root: "tip")
 
         XCTAssertEqual(projected.messages.map(\.rowID), [1, 2, 4])
-        XCTAssertEqual(projected.toolCallGroups.map(\.id), ["tip/row-2/tools"])
-        XCTAssertEqual(projected.toolCallGroups.map(\.anchorMessageID), ["tip/row-4"])
-        XCTAssertEqual(projected.toolCallGroups.first?.toolCalls.map(\.name), ["terminal"])
         XCTAssertEqual(projected.reasoningGroups.map(\.id), ["tip/row-2/reasoning"])
-        XCTAssertEqual(projected.reasoningGroups.map(\.anchorMessageID), ["tip/row-4"])
+        XCTAssertEqual(projected.reasoningGroups.map(\.anchorMessageID), ["tip/row-2"])
         XCTAssertEqual(projected.reasoningGroups.map(\.text), ["Look first."], "a copy adds no second thought")
+        XCTAssertEqual(projected.toolCallGroups.map(\.id), ["tip/row-3/tools"])
+        XCTAssertEqual(projected.toolCallGroups.map(\.anchorMessageID), ["tip/row-4"])
+        XCTAssertEqual(projected.toolCallGroups.first?.toolCalls.map(\.name), ["terminal"], "named by the call a copy declared")
     }
 
     // MARK: Fixture

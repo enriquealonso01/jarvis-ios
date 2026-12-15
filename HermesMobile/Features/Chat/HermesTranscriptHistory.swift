@@ -228,7 +228,7 @@ enum HermesTranscriptProjection {
         var pendingStart: Int?
         // Each declared call's name and arguments, for the tool row that answers it.
         var calls: [String: (name: String?, args: [String: JSONValue]?)] = [:]
-        let shown = shownRowIDs(rows)
+        let copies = copyRowIDs(rows)
 
         func flush(anchor: String?) {
             guard let start = pendingStart else { return }
@@ -264,7 +264,7 @@ enum HermesTranscriptProjection {
                 let text = shownText(row, role: role)
                 // A copy adds no bubble and no thought; the calls it declares still name the
                 // tool rows that answer them.
-                let isCopy = text != nil && !shown.contains(rowID)
+                let isCopy = copies.contains(rowID)
                 if role == "assistant" {
                     for call in row["tool_calls"].list ?? [] {
                         guard let id = call["id"].text ?? call["call_id"].text else { continue }
@@ -302,23 +302,31 @@ enum HermesTranscriptProjection {
         return result
     }
 
-    /// The text rows of `rows` that show as a message, by id: each but the copies of a reply
-    /// the host stored again. Of a reply's copies the one kept is the active one (`active` 1)
-    /// with the highest id, else the one with the highest id.
-    private static func shownRowIDs(_ rows: [BotJSON]) -> Set<Int> {
+    /// The rows that are a copy of a reply the host stored again, so show no message: every
+    /// text row but the one kept of its reply, the active copy (`active` 1) with the highest
+    /// id, else the copy with the highest id. A row with nothing to match another by is never
+    /// a copy.
+    private static func copyRowIDs(_ rows: [BotJSON]) -> Set<Int> {
         var kept: [ReplyIdentity: (id: Int, isActive: Bool)] = [:]
+        var copies = Set<Int>()
         for row in rows where shows(row) {
             guard let rowID = HermesTranscriptHistory.id(row), let role = row["role"].text,
                   role == "assistant" || role == "user",
                   let text = shownText(row, role: role), let identity = ReplyIdentity(row, role: role, text: text) else { continue }
             let isActive = row["active"].integer == 1
-            if let earlier = kept[identity] {
-                let keepsEarlier = earlier.isActive != isActive ? earlier.isActive : earlier.id > rowID
-                if keepsEarlier { continue }
+            guard let earlier = kept[identity] else {
+                kept[identity] = (rowID, isActive)
+                continue
             }
-            kept[identity] = (rowID, isActive)
+            let keepsEarlier = earlier.isActive != isActive ? earlier.isActive : earlier.id > rowID
+            if keepsEarlier {
+                copies.insert(rowID)
+            } else {
+                copies.insert(earlier.id)
+                kept[identity] = (rowID, isActive)
+            }
         }
-        return Set(kept.values.map { $0.id })
+        return copies
     }
 
     /// Whether a row shows at all: not `hidden`, and a compaction summary only with the real

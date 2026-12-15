@@ -257,7 +257,8 @@ final class TranscriptTurnFoldingTests: XCTestCase {
         let folds = derive(messages, activityAnchorIDs: ["a2"])
 
         let kept = transcript
-            .filter { Self.rendersBubble($0.message) && folds.rowState(for: $0.renderID, expandedTurnKeys: [])?.hidesBubble != true }
+            .filter { $0.message.role == "assistant" && Self.rendersBubble($0.message)
+                && folds.rowState(for: $0.renderID, expandedTurnKeys: [])?.hidesBubble != true }
             .map(\.renderID)
         XCTAssertEqual(kept, ["transcript:3"])
         XCTAssertEqual(terminal, ["transcript:3"])
