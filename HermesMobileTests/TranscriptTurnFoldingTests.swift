@@ -230,7 +230,7 @@ final class TranscriptTurnFoldingTests: XCTestCase {
         XCTAssertNil(final?.fold)
         XCTAssertEqual(final?.hidesBubble, false)
 
-        let expanded = [firstTurnKey]
+        let expanded: Set<String> = [firstTurnKey]
         XCTAssertEqual(folds.rowState(for: "transcript:1", expandedTurnKeys: expanded)?.hidesBubble, false)
         XCTAssertEqual(folds.rowState(for: "transcript:2", expandedTurnKeys: expanded)?.hidesBubble, false)
         XCTAssertNotNil(folds.rowState(for: "transcript:1", expandedTurnKeys: expanded)?.fold, "the fold row stays")
