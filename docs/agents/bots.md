@@ -67,7 +67,11 @@ same. `HermesTranscriptProjection` makes each row `<key>/row-<id>`
 with `rowID = id`: tool rows join their call by `tool_call_id` with the full output, `hidden`
 rows and `[System:` notices never show, `codex_*` columns are never read, a skill turn's
 expanded skill shows as the typed `/skill` line (a port of the host's
-`describe_skill_invocation`, which `session.resume` applies and a REST page does not), and the
+`describe_skill_invocation`, which `session.resume` applies and a REST page does not), a
+reply the host stored more than once shows once (text rows that share a `display_order`,
+role and shown text, or on a host that sends none share role, shown text and `timestamp`
+with no `tool_calls` on either: the active copy with the highest id, else the highest id,
+and a copy adds no thought; rows that differ never merge), and the
 latest `_compressed_summary` row places the "Context compaction · Reference only" card after
 the compacted turns. On the rebuild signal (a gap, a backwards `seq`, a reset replay, a new
 runtime) the reattach re-reads the newest rows before the frames held meanwhile go out, lays

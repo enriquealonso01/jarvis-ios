@@ -179,12 +179,38 @@ struct HermesCompaction: Equatable {
 /// open with `[System:` are the gateway's notices and stay hidden, as `session.resume` hides them.
 /// A skill turn's stored row is the expanded skill; it shows as the line the user typed, which
 /// `session.resume` projects and a REST page does not (`skillInvocation`).
+///
+/// The host stores a reply more than once, and a page returns every copy. Two `assistant` or
+/// `user` text rows are one reply when they share a `display_order`, role and shown text, or,
+/// on a host that sends no `display_order`, role, shown text and `timestamp`, with no
+/// `tool_calls` on either. One shows: the active copy (`active` 1) with the highest id, else
+/// the copy with the highest id, and the message keeps its id, so cache, rewind and stream
+/// reconciliation all name the same row. A copy adds no bubble and no thought, while the calls
+/// it declares still name their tool rows; two replies that differ in role or shown text never
+/// merge.
 enum HermesTranscriptProjection {
     struct Result: Equatable {
         var messages: [ChatMessage] = []
         var toolCallGroups: [ToolCallGroup] = []
         var reasoningGroups: [ReasoningGroup] = []
         var compaction: HermesCompaction?
+    }
+
+    /// What makes two text rows one reply the host stored again: the host's own
+    /// `display_order` when it sent one, else everything a copy shares.
+    private enum ReplyIdentity: Hashable {
+        case ordered(order: Int, role: String, text: String)
+        case stamped(role: String, text: String, timestamp: Double)
+
+        init?(_ row: BotJSON, role: String, text: String) {
+            if let order = row["display_order"].integer {
+                self = .ordered(order: order, role: role, text: text)
+            } else if let timestamp = row["timestamp"].number, (row["tool_calls"].list ?? []).isEmpty {
+                self = .stamped(role: role, text: text, timestamp: timestamp)
+            } else {
+                return nil
+            }
+        }
     }
 
     /// Whether a row opens a turn: a prompt (steers ride inside a turn) or a delegation
@@ -202,6 +228,7 @@ enum HermesTranscriptProjection {
         var pendingStart: Int?
         // Each declared call's name and arguments, for the tool row that answers it.
         var calls: [String: (name: String?, args: [String: JSONValue]?)] = [:]
+        let copies = copyRowIDs(rows)
 
         func flush(anchor: String?) {
             guard let start = pendingStart else { return }
@@ -220,12 +247,10 @@ enum HermesTranscriptProjection {
             let kind = row["display_kind"].text
             if row["_compressed_summary"].flag == true {
                 // The latest summary places the card; the rows before it are the compacted turns.
-                // Only the real content the host found inside it (`display_content`) is a row.
                 result.compaction = HermesCompaction(referenceText: summary(row["content"].text ?? ""),
                                                      anchorMessageID: result.messages.last?.messageId)
-                guard row["display_content"].text != nil else { continue }
             }
-            guard kind != "hidden" else { continue }
+            guard shows(row) else { continue }
             switch role {
             case "tool":
                 pendingStart = pendingStart ?? rowID
@@ -236,20 +261,22 @@ enum HermesTranscriptProjection {
                     startedAt: row["timestamp"].number ?? 0
                 ))
             case "assistant", "user":
+                let text = shownText(row, role: role)
+                // A copy adds no bubble and no thought; the calls it declares still name the
+                // tool rows that answer them.
+                let isCopy = copies.contains(rowID)
                 if role == "assistant" {
                     for call in row["tool_calls"].list ?? [] {
                         guard let id = call["id"].text ?? call["call_id"].text else { continue }
                         calls[id] = (toolName(call, labels: row["tool_call_labels"][id]), arguments(call["function"]["arguments"]))
                     }
                     let thought = row["display_reasoning"].text ?? row["reasoning"].text ?? row["reasoning_content"].text
-                    if let thought, !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if !isCopy, let thought, !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         pendingStart = pendingStart ?? rowID
                         reasoning.append(thought)
                     }
                 }
-                let text = Self.text(row)
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      role == "assistant" || !text.drop(while: \.isWhitespace).hasPrefix("[System:") else { continue }
+                guard let text, !isCopy else { continue }
                 let id = "\(root)/row-\(rowID)"
                 flush(anchor: id)
                 let isDelegationCompletion = kind == HermesDelegationCompletion.displayKind
@@ -273,6 +300,49 @@ enum HermesTranscriptProjection {
         }
         flush(anchor: nil)
         return result
+    }
+
+    /// The rows that are a copy of a reply the host stored again, so show no message: every
+    /// text row but the one kept of its reply, the active copy (`active` 1) with the highest
+    /// id, else the copy with the highest id. A row with nothing to match another by is never
+    /// a copy.
+    private static func copyRowIDs(_ rows: [BotJSON]) -> Set<Int> {
+        var kept: [ReplyIdentity: (id: Int, isActive: Bool)] = [:]
+        var copies = Set<Int>()
+        for row in rows where shows(row) {
+            guard let rowID = HermesTranscriptHistory.id(row), let role = row["role"].text,
+                  role == "assistant" || role == "user",
+                  let text = shownText(row, role: role), let identity = ReplyIdentity(row, role: role, text: text) else { continue }
+            let isActive = row["active"].integer == 1
+            guard let earlier = kept[identity] else {
+                kept[identity] = (rowID, isActive)
+                continue
+            }
+            let keepsEarlier = earlier.isActive != isActive ? earlier.isActive : earlier.id > rowID
+            if keepsEarlier {
+                copies.insert(rowID)
+            } else {
+                copies.insert(earlier.id)
+                kept[identity] = (rowID, isActive)
+            }
+        }
+        return copies
+    }
+
+    /// Whether a row shows at all: not `hidden`, and a compaction summary only with the real
+    /// content the host found inside it (`display_content`).
+    private static func shows(_ row: BotJSON) -> Bool {
+        row["display_kind"].text != "hidden"
+            && (row["_compressed_summary"].flag != true || row["display_content"].text != nil)
+    }
+
+    /// The text a text row shows, nil when it shows no message: one without text, or a user
+    /// row that is a gateway's notice.
+    private static func shownText(_ row: BotJSON, role: String) -> String? {
+        let shown = Self.text(row)
+        guard !shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              role == "assistant" || !shown.drop(while: \.isWhitespace).hasPrefix("[System:") else { return nil }
+        return shown
     }
 
     /// A row's shown text: the host's `display_content` when it sent one, else `content` (a

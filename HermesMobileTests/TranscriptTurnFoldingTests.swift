@@ -42,14 +42,18 @@ final class TranscriptTurnFoldingTests: XCTestCase {
             assistantWithTools("a1", timestamp: 105),
             assistant("a2", text: "Done.", timestamp: 160),
             user("u2", timestamp: 200),
-            assistantWithTools("a3", timestamp: 205),
-            assistant("a4", text: "Working on it.", timestamp: 210)
+            assistant("a3", text: "On it.", timestamp: 205),
+            assistantWithTools("a4", timestamp: 210),
+            assistant("a5", text: "Working on it.", timestamp: 215)
         ]
 
-        let folds = derive(messages, activityAnchorIDs: ["a1", "a3"], isStreamActive: true)
+        let folds = derive(messages, activityAnchorIDs: ["a1", "a4"], isStreamActive: true)
 
         XCTAssertEqual(folds.folds.map(\.turnKey), [firstTurnKey])
-        XCTAssertNil(folds.rowState(for: "transcript:4", expandedTurnKeys: []))
+        for row in 4...6 {
+            XCTAssertNil(folds.rowState(for: "transcript:\(row)", expandedTurnKeys: []),
+                         "the turn being answered shows its acknowledgement, its tools and its reply")
+        }
     }
 
     func testTurnHoldingTheStreamingMessageNeverFolds() {
@@ -206,20 +210,58 @@ final class TranscriptTurnFoldingTests: XCTestCase {
         XCTAssertTrue(derive(messages, activityAnchorIDs: []).folds.isEmpty)
     }
 
-    func testInterimRepliesFoldBetweenFirstAndLast() {
+    /// A settled turn shows only its final reply: the acknowledgement and the interim lines
+    /// hide behind the fold row, which the first of them draws, and all show again expanded.
+    func testASettledTurnShowsOnlyItsFinalReplyUntilExpanded() {
         let messages = [
             user("u1", timestamp: 100),
-            assistant("a1", text: "Looking.", timestamp: 105),
-            assistant("a2", text: "Still looking.", timestamp: 110),
-            assistant("a3", text: "Done.", timestamp: 120)
+            assistant("a1", text: "On it, sir.", timestamp: 105),
+            assistant("a2", text: "PR is up, CI is running.", timestamp: 110),
+            assistant("a3", text: "Merged.", timestamp: 120)
         ]
 
         let folds = derive(messages, activityAnchorIDs: [])
 
-        XCTAssertEqual(folds.folds.first?.hostRenderID, "transcript:2")
-        XCTAssertEqual(folds.rowState(for: "transcript:1", expandedTurnKeys: [])?.hidesBubble, false)
-        XCTAssertEqual(folds.rowState(for: "transcript:2", expandedTurnKeys: [])?.hidesBubble, true)
-        XCTAssertEqual(folds.rowState(for: "transcript:3", expandedTurnKeys: [])?.hidesBubble, false)
+        XCTAssertEqual(folds.folds.count, 1)
+        XCTAssertEqual(folds.folds.first?.hostRenderID, "transcript:1", "the fold row sits above the first reply it hides")
+        let hidden = (1...2).map { folds.rowState(for: "transcript:\($0)", expandedTurnKeys: []) }
+        XCTAssertEqual(hidden.map { $0?.hidesBubble }, [true, true])
+        let final = folds.rowState(for: "transcript:3", expandedTurnKeys: [])
+        XCTAssertNil(final?.fold)
+        XCTAssertEqual(final?.hidesBubble, false)
+
+        let expanded: Set<String> = [firstTurnKey]
+        XCTAssertEqual(folds.rowState(for: "transcript:1", expandedTurnKeys: expanded)?.hidesBubble, false)
+        XCTAssertEqual(folds.rowState(for: "transcript:2", expandedTurnKeys: expanded)?.hidesBubble, false)
+        XCTAssertNotNil(folds.rowState(for: "transcript:1", expandedTurnKeys: expanded)?.fold, "the fold row stays")
+    }
+
+    /// The reply a fold keeps is the one that closes the turn, so it is the one with the time
+    /// and copy row: the two never disagree about which reply is final.
+    func testTheReplyAFoldKeepsIsTheTurnsTerminalReply() {
+        let messages = [
+            user("u1", timestamp: 100),
+            assistant("a1", text: "On it, sir.", timestamp: 105),
+            assistantWithTools("a2", timestamp: 110),
+            assistant("a3", text: "Merged.", timestamp: 120)
+        ]
+        let transcript = ChatViewModel.transcriptMessages(from: messages, renderedActivityAnchorIDs: ["a2"])
+        let terminal = TranscriptMessageMetaPolicy.terminalReplyRenderIDs(
+            transcriptMessages: transcript,
+            messages: messages,
+            messageOffset: nil,
+            rendersBubble: Self.rendersBubble,
+            isStreamActive: false,
+            streamingAssistantMessageID: nil
+        )
+        let folds = derive(messages, activityAnchorIDs: ["a2"])
+
+        let kept = transcript
+            .filter { $0.message.role == "assistant" && Self.rendersBubble($0.message)
+                && folds.rowState(for: $0.renderID, expandedTurnKeys: [])?.hidesBubble != true }
+            .map(\.renderID)
+        XCTAssertEqual(kept, ["transcript:3"])
+        XCTAssertEqual(terminal, ["transcript:3"])
     }
 
     func testTurnKeysUseAbsoluteIndicesAcrossPagedOffsets() {
@@ -236,6 +278,10 @@ final class TranscriptTurnFoldingTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private static func rendersBubble(_ message: ChatMessage) -> Bool {
+        message.content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
 
     private func derive(
         _ messages: [ChatMessage],
@@ -255,7 +301,7 @@ final class TranscriptTurnFoldingTests: XCTestCase {
             messages: messages,
             messageOffset: messageOffset,
             activityAnchorIDs: activityAnchorIDs,
-            rendersBubble: { $0.content?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false },
+            rendersBubble: Self.rendersBubble,
             isStreamActive: isStreamActive,
             streamingAssistantMessageID: streamingAssistantMessageID,
             latestRunOutcome: outcome

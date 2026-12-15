@@ -45,6 +45,23 @@ import Observation
         XCTAssertEqual(chat.model.transcriptMessagesAfter(try context(chat, at: 5)), 0)
     }
 
+    /// A prompt the host stored twice shows once, from the row the chat keeps, and Edit cuts
+    /// there: the other copy is no row the chat names.
+    func testAPromptStoredTwiceShowsOnceAndEditCutsAtTheRowKept() async throws {
+        let chat = await openChat([
+            row(1, "user", "First"), row(2, "assistant", "First answer."),
+            row(3, "user", "Second", at: 1_790_000_003), row(9, "user", "Second", at: 1_790_000_003),
+            row(4, "assistant", "Second answer.")
+        ])
+        chat.host.always("prompt.submit", .init(result: .object(["status": .string("streaming")])))
+        XCTAssertEqual(chat.model.messages.compactMap(\.rowID), [1, 2, 9, 4])
+
+        let edited = await chat.model.editMessage(try context(chat, at: 2), newText: "Second, edited")
+
+        XCTAssertTrue(edited)
+        XCTAssertEqual(chat.writes("prompt.submit").map { $0["truncate_before_row_id"] }, [.number(9)])
+    }
+
     // MARK: Edit and Regenerate
 
     /// Editing the second of three prompts sends one truncating submit at that prompt's row id
@@ -555,10 +572,11 @@ import Observation
     }
 
     /// One display row as the transcript handler returns it: a live row, or one compaction
-    /// archived (`active` 0, `compacted` 1).
-    private func row(_ id: Int, _ role: String, _ content: String, active: Bool = true) -> BotJSON {
+    /// archived (`active` 0, `compacted` 1). Dated by its id unless `at` says otherwise, as a
+    /// copy the host stored again is.
+    private func row(_ id: Int, _ role: String, _ content: String, active: Bool = true, at timestamp: Double? = nil) -> BotJSON {
         .object(["id": .number(Double(id)), "session_id": .string("tip"), "role": .string(role), "content": .string(content),
-                 "timestamp": .number(1_790_000_000 + Double(id)), "active": .number(active ? 1 : 0),
+                 "timestamp": .number(timestamp ?? 1_790_000_000 + Double(id)), "active": .number(active ? 1 : 0),
                  "compacted": .number(active ? 0 : 1)])
     }
 
