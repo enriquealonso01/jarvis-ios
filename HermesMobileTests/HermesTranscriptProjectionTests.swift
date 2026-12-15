@@ -91,10 +91,10 @@ final class HermesTranscriptProjectionTests: XCTestCase {
         let projected = HermesTranscriptProjection.project([
             row(1, "user", "List the files", at: 1),
             row(2, "assistant", "Let me check.", at: 2, order: 9, thought: "Look first.", calls: ["call_3"]),
-            row(6, "assistant", "Let me check.", at: 2, order: 9, active: 0, thought: "Look first.", calls: ["call_3"]),
+            row(6, "assistant", "Let me check.", at: 2, active: 0, order: 9, thought: "Look first.", calls: ["call_3"]),
             tool(3, call: "call_3", name: "terminal", output: "{\"output\": \"a.txt\"}"),
             row(4, "assistant", "Three files.", at: 4, order: 10),
-            row(7, "assistant", "Three files.", at: 4, order: 10, active: 0)
+            row(7, "assistant", "Three files.", at: 4, active: 0, order: 10)
         ], root: "tip")
 
         XCTAssertEqual(projected.messages.map(\.rowID), [1, 2, 4])
@@ -108,14 +108,14 @@ final class HermesTranscriptProjectionTests: XCTestCase {
 
     // MARK: Fixture
 
-    /// One display row as `GET /api/sessions/{id}/messages` returns it: live, and without a
-    /// `display_order`, a thought or tool calls unless given.
-    private func row(_ id: Int, _ role: String, _ content: String, at timestamp: Double, active: Int = 1,
+    /// One display row as `GET /api/sessions/{id}/messages` returns it: live and dated by its id,
+    /// and without a `display_order`, a thought or tool calls unless given.
+    private func row(_ id: Int, _ role: String, _ content: String, at timestamp: Double? = nil, active: Int = 1,
                      order: Int? = nil, thought: String? = nil, calls: [String]? = nil) -> BotJSON {
         var fields: [String: BotJSON] = [
             "id": .number(Double(id)), "session_id": .string("tip"), "role": .string(role), "content": .string(content),
-            "timestamp": .number(timestamp), "active": .number(Double(active)), "compacted": .number(active == 1 ? 0 : 1),
-            "display_order": .null, "reasoning": .null, "tool_calls": .null
+            "timestamp": .number(timestamp ?? 1_790_000_000 + Double(id)), "active": .number(Double(active)),
+            "compacted": .number(active == 1 ? 0 : 1), "display_order": .null, "reasoning": .null, "tool_calls": .null
         ]
         if let order { fields["display_order"] = .number(Double(order)) }
         if let thought { fields["reasoning"] = .string(thought) }
