@@ -197,6 +197,7 @@
 		E1047000000000000000A003 /* HermesTranscriptPagingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1047000000000000000A004 /* HermesTranscriptPagingTests.swift */; };
 		E1054000000000000000A003 /* HermesOfflineCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1054000000000000000A004 /* HermesOfflineCacheTests.swift */; };
 		E1049000000000000000A003 /* HermesHistoryRewindTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1049000000000000000A004 /* HermesHistoryRewindTests.swift */; };
+		E1055000000000000000A003 /* HermesTranscriptProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1055000000000000000A004 /* HermesTranscriptProjectionTests.swift */; };
 		E1050000000000000000A003 /* HermesCompressClearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1050000000000000000A004 /* HermesCompressClearTests.swift */; };
 		E1051000000000000000A003 /* HermesBranchDuplicateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1051000000000000000A004 /* HermesBranchDuplicateTests.swift */; };
 		E1011000000000000000A003 /* HermesChatRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1011000000000000000A004 /* HermesChatRequestTests.swift */; };
@@ -879,6 +880,7 @@
 		E1047000000000000000A004 /* HermesTranscriptPagingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesTranscriptPagingTests.swift; sourceTree = "<group>"; };
 		E1054000000000000000A004 /* HermesOfflineCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesOfflineCacheTests.swift; sourceTree = "<group>"; };
 		E1049000000000000000A004 /* HermesHistoryRewindTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesHistoryRewindTests.swift; sourceTree = "<group>"; };
+		E1055000000000000000A004 /* HermesTranscriptProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesTranscriptProjectionTests.swift; sourceTree = "<group>"; };
 		E1050000000000000000A004 /* HermesCompressClearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesCompressClearTests.swift; sourceTree = "<group>"; };
 		E1051000000000000000A004 /* HermesBranchDuplicateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesBranchDuplicateTests.swift; sourceTree = "<group>"; };
 		E1011000000000000000A002 /* HermesChatRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesChatRequests.swift; sourceTree = "<group>"; };
@@ -1557,6 +1559,7 @@
 					E1047000000000000000A004 /* HermesTranscriptPagingTests.swift */,
 					E1054000000000000000A004 /* HermesOfflineCacheTests.swift */,
 					E1049000000000000000A004 /* HermesHistoryRewindTests.swift */,
+					E1055000000000000000A004 /* HermesTranscriptProjectionTests.swift */,
 					E1050000000000000000A004 /* HermesCompressClearTests.swift */,
 					E1051000000000000000A004 /* HermesBranchDuplicateTests.swift */,
 					E1011000000000000000A004 /* HermesChatRequestTests.swift */,
@@ -3094,6 +3097,7 @@
 					E1047000000000000000A003 /* HermesTranscriptPagingTests.swift in Sources */,
 					E1054000000000000000A003 /* HermesOfflineCacheTests.swift in Sources */,
 					E1049000000000000000A003 /* HermesHistoryRewindTests.swift in Sources */,
+				E1055000000000000000A003 /* HermesTranscriptProjectionTests.swift in Sources */,
 					E1050000000000000000A003 /* HermesCompressClearTests.swift in Sources */,
 					E1051000000000000000A003 /* HermesBranchDuplicateTests.swift in Sources */,
 					E1011000000000000000A003 /* HermesChatRequestTests.swift in Sources */,

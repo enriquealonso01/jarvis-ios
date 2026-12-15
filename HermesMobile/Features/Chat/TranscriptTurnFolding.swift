@@ -60,11 +60,12 @@ struct TranscriptTurnFoldRowState: Equatable {
 }
 
 /// Folding of settled turns: a pure presentation layer over the displayed
-/// transcript. A turn keeps its first and last text reply visible; every other
-/// entry (reasoning, tool rows, interim replies) hides behind one row labelled
-/// with the elapsed time. The turn a stream is answering, and any turn holding
-/// the streaming message, never folds. Cache, message actions, and stream
-/// recovery see none of this.
+/// transcript. A settled turn keeps only its final text reply visible; its
+/// reasoning, tool rows and every interim reply hide behind one row labelled
+/// with the elapsed time, which shows them again when tapped. A turn with a
+/// single reply hides nothing of it. The turn a stream is answering, and any
+/// turn holding the streaming message, never folds. Cache, message actions,
+/// and stream recovery see none of this.
 struct TranscriptTurnFolds: Equatable {
     private struct Membership: Equatable {
         let foldIndex: Int
@@ -140,15 +141,12 @@ struct TranscriptTurnFolds: Equatable {
                   let rows = rowsByTurnKey[turnKey]
             else { continue }
 
-            let bubbleRows = rows.filter(\.hasBubble)
-            let firstBubbleID = bubbleRows.first?.renderID
-            let lastBubbleID = bubbleRows.last?.renderID
+            // Only the final reply stays; every earlier bubble is an interim reply.
+            let finalBubbleID = rows.last(where: \.hasBubble)?.renderID
 
             var memberships: [(renderID: String, foldsBubble: Bool, foldsActivity: Bool)] = []
             for row in rows {
-                let foldsBubble = row.hasBubble
-                    && row.renderID != firstBubbleID
-                    && row.renderID != lastBubbleID
+                let foldsBubble = row.hasBubble && row.renderID != finalBubbleID
                 memberships.append((row.renderID, foldsBubble, row.hasActivity))
             }
 
