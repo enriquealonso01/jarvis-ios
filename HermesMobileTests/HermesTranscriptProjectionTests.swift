@@ -98,9 +98,11 @@ final class HermesTranscriptProjectionTests: XCTestCase {
         ], root: "tip")
 
         XCTAssertEqual(projected.messages.map(\.rowID), [1, 2, 4])
+        XCTAssertEqual(projected.toolCallGroups.map(\.id), ["tip/row-2/tools"])
         XCTAssertEqual(projected.toolCallGroups.map(\.anchorMessageID), ["tip/row-4"])
         XCTAssertEqual(projected.toolCallGroups.first?.toolCalls.map(\.name), ["terminal"])
-        XCTAssertEqual(projected.reasoningGroups.map(\.anchorMessageID), ["tip/row-2"])
+        XCTAssertEqual(projected.reasoningGroups.map(\.id), ["tip/row-2/reasoning"])
+        XCTAssertEqual(projected.reasoningGroups.map(\.anchorMessageID), ["tip/row-4"])
         XCTAssertEqual(projected.reasoningGroups.map(\.text), ["Look first."], "a copy adds no second thought")
     }
 
@@ -112,13 +114,17 @@ final class HermesTranscriptProjectionTests: XCTestCase {
                      order: Int? = nil, thought: String? = nil, calls: [String]? = nil) -> BotJSON {
         var fields: [String: BotJSON] = [
             "id": .number(Double(id)), "session_id": .string("tip"), "role": .string(role), "content": .string(content),
-            "timestamp": .number(timestamp), "active": .number(Double(active)), "compacted": .number(active == 1 ? 0 : 1)
+            "timestamp": .number(timestamp), "active": .number(Double(active)), "compacted": .number(active == 1 ? 0 : 1),
+            "display_order": .null, "reasoning": .null, "tool_calls": .null
         ]
-        fields["display_order"] = order.map { .number(Double($0)) } ?? .null
-        fields["reasoning"] = thought.map { .string($0) } ?? .null
-        fields["tool_calls"] = calls.map { calls in
-            .array(calls.map { .object(["id": .string($0), "function": .object(["name": .string("terminal"), "arguments": .string("{}")])]) })
-        } ?? .null
+        if let order { fields["display_order"] = .number(Double(order)) }
+        if let thought { fields["reasoning"] = .string(thought) }
+        if let calls {
+            fields["tool_calls"] = .array(calls.map { call in
+                .object(["id": .string(call), "type": .string("function"),
+                         "function": .object(["name": .string("terminal"), "arguments": .string("{}")])])
+            })
+        }
         return .object(fields)
     }
 

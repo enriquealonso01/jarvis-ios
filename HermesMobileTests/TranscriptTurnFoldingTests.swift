@@ -50,8 +50,10 @@ final class TranscriptTurnFoldingTests: XCTestCase {
         let folds = derive(messages, activityAnchorIDs: ["a1", "a4"], isStreamActive: true)
 
         XCTAssertEqual(folds.folds.map(\.turnKey), [firstTurnKey])
-        XCTAssertNil(folds.rowState(for: "transcript:4", expandedTurnKeys: []), "the turn's acknowledgement stays")
-        XCTAssertNil(folds.rowState(for: "transcript:6", expandedTurnKeys: []))
+        for row in 4...6 {
+            XCTAssertNil(folds.rowState(for: "transcript:\(row)", expandedTurnKeys: []),
+                         "the turn being answered shows its acknowledgement, its tools and its reply")
+        }
     }
 
     func testTurnHoldingTheStreamingMessageNeverFolds() {

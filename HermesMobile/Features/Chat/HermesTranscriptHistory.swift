@@ -318,7 +318,7 @@ enum HermesTranscriptProjection {
             }
             kept[identity] = (rowID, isActive)
         }
-        return Set(kept.values.map(\.id))
+        return Set(kept.values.map { $0.id })
     }
 
     /// Whether a row shows at all: not `hidden`, and a compaction summary only with the real

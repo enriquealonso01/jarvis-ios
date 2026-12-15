@@ -305,6 +305,31 @@ import XCTest
         XCTAssertTrue(wire.methods.contains("prompt.submit"))
     }
 
+    /// A page whose replies the host stored two and three times shows each once, from the row
+    /// it keeps, on the read and again from the cache that read wrote.
+    func testAReplyTheHostStoredAgainShowsOnceOnlineAndFromTheCache() async throws {
+        let context = try makeContext()
+        let visit = makeChat(HermesOfflineWire(rows: [
+            row(1, "user", "Hi"),
+            row(2, "assistant", "Hello.", at: 1_790_000_002), row(3, "assistant", "Hello.", at: 1_790_000_002),
+            row(4, "user", "Again"),
+            row(5, "assistant", "Here.", at: 1_790_000_005, active: 0), row(6, "assistant", "Here.", at: 1_790_000_005),
+            row(7, "assistant", "Here.", at: 1_790_000_005)
+        ]))
+        await visit.model.loadMessages(modelContext: context)
+        XCTAssertEqual(visit.model.messages.map(\.content), ["Hi", "Hello.", "Again", "Here."])
+        XCTAssertEqual(visit.model.messages.map(\.rowID), [1, 3, 4, 7])
+
+        let wire = HermesOfflineWire(rows: [])
+        wire.connectFailure = URLError(.cannotConnectToHost)
+        let chat = makeChat(wire)
+        await chat.model.loadMessages(modelContext: context)
+
+        XCTAssertTrue(chat.model.isViewingCachedData)
+        XCTAssertEqual(chat.model.messages.map(\.content), ["Hi", "Hello.", "Again", "Here."])
+        XCTAssertEqual(chat.model.messages.map(\.rowID), [1, 3, 4, 7], "the cache keeps the rows the chat kept")
+    }
+
     /// A session opening keeps its transcript empty — the loading skeleton — until the
     /// attach's first newest read puts the host's rows in their place.
     func testASessionShowsTheLoadingSkeletonWhileItConnects() async throws {
@@ -1112,10 +1137,12 @@ import XCTest
         return Chat(model: model, reconnect: gate)
     }
 
-    /// One display row as `GET /api/sessions/{id}/messages` returns it.
-    private func row(_ id: Int, _ role: String, _ content: String) -> BotJSON {
+    /// One display row as `GET /api/sessions/{id}/messages` returns it: live and dated by its
+    /// id, unless it is a copy the host stored again, archived (`active` 0) or dated alike.
+    private func row(_ id: Int, _ role: String, _ content: String, at timestamp: Double? = nil, active: Int = 1) -> BotJSON {
         .object(["id": .number(Double(id)), "session_id": .string("tip"), "role": .string(role), "content": .string(content),
-                 "timestamp": .number(1_790_000_000 + Double(id)), "active": .number(1), "compacted": .number(0),
+                 "timestamp": .number(timestamp ?? 1_790_000_000 + Double(id)), "active": .number(Double(active)),
+                 "compacted": .number(active == 1 ? 0 : 1),
                  "tool_call_id": .null, "tool_calls": .null, "display_kind": .null, "display_metadata": .null])
     }
 
