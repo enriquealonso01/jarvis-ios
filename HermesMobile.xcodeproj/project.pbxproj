@@ -686,6 +686,8 @@
 		DEC000000000000000000033 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000022 /* Assets.xcassets */; };
 		DEC000000000000000000034 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000023 /* Localizable.xcstrings */; };
 		DEC000000000000000000035 /* JarvisWatchApp.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000000C /* JarvisWatchApp.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D1A7000000000000000000B /* WatchCallWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000A /* WatchCallWire.swift */; };
+		D1A7000000000000000000C /* WatchCallWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000A /* WatchCallWire.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1405,6 +1407,7 @@
 		D1A7000000000000000006 /* WatchRequestsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStore.swift; sourceTree = "<group>"; };
 		D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcher.swift; sourceTree = "<group>"; };
 		D1A7000000000000000008 /* PhoneWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLink.swift; sourceTree = "<group>"; };
+		D1A7000000000000000000A /* WatchCallWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCallWire.swift; sourceTree = "<group>"; };
 		DEC000000000000000000001 /* WatchWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWireTests.swift; sourceTree = "<group>"; };
 		DEC000000000000000000003 /* WatchRequestsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStoreTests.swift; sourceTree = "<group>"; };
 		DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcherTests.swift; sourceTree = "<group>"; };
@@ -2463,6 +2466,7 @@
 				D1A7000000000000000006 /* WatchRequestsStore.swift */,
 				D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */,
 				D1A7000000000000000008 /* PhoneWatchLink.swift */,
+				D1A7000000000000000000A /* WatchCallWire.swift */,
 			);
 			path = Watch;
 			sourceTree = "<group>";
@@ -2768,6 +2772,7 @@
 				D1A7000000000000000002 /* WatchRequestsStore.swift in Sources */,
 				D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */,
 				D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */,
+				D1A7000000000000000000B /* WatchCallWire.swift in Sources */,
 				32CA4E46391C2E69D2A69331 /* JarvisApprovalsView.swift in Sources */,
 				FEDCF4F9529FC3E49C78F5A4 /* JarvisApprovalCard.swift in Sources */,
 				A12F1EC764CDF3FDAE543ECF /* ChatPDFExport.swift in Sources */,
@@ -3437,6 +3442,7 @@
 				DEC00000000000000000002F /* WatchPhoneLink.swift in Sources */,
 				DEC000000000000000000030 /* WatchCallCenter.swift in Sources */,
 				DEC000000000000000000031 /* WatchWire.swift in Sources */,
+				D1A7000000000000000000C /* WatchCallWire.swift in Sources */,
 				DEC000000000000000000032 /* WatchRequestsStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
