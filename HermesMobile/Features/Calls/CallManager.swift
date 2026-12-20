@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import PushKit
 import CallKit
@@ -104,6 +105,16 @@ final class CallManager: NSObject, ObservableObject {
     /// The call as the Watch mirrors it (`PhoneWatchLink`).
     var watchCallState: WatchCallState {
         WatchCallState(callID: watchCallID, state: callState, muted: isCallMuted, transcript: lastTranscript)
+    }
+
+    /// That, each time the state, the transcript or the mute changes. It starts with the call as
+    /// it is now. The audio level is left out, so the Watch hears nothing per frame.
+    var watchCallUpdates: AnyPublisher<WatchCallState, Never> {
+        Publishers.CombineLatest3($callState, $lastTranscript, $isCallMuted)
+            .map { [weak self] state, transcript, muted in
+                WatchCallState(callID: self?.watchCallID, state: state, muted: muted, transcript: transcript)
+            }
+            .eraseToAnyPublisher()
     }
 
     /// The Watch's answer to the call `callID` names: CallKit takes the same answer action the

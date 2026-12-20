@@ -49,7 +49,7 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     static let sessionLimit = 40
 
     private let link: (any WatchLinkSession)?
-    private let makeClient: () -> (any BotTransport)?
+    private let makeClient: @MainActor () -> (any BotTransport)?
     private let approvals: JarvisApprovalsStore
     private let calls: CallManager
     private let watcher = AllSessionsRequestWatcher()
@@ -59,7 +59,7 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     private var sentSnapshot: WatchSnapshot?
 
     init(link: (any WatchLinkSession)? = nil,
-         makeClient: @escaping () -> (any BotTransport)? = PhoneWatchLink.liveClient,
+         makeClient: @escaping @MainActor () -> (any BotTransport)? = PhoneWatchLink.liveClient,
          approvals: JarvisApprovalsStore = .shared, calls: CallManager = .shared) {
         self.link = link
         self.makeClient = makeClient
@@ -233,13 +233,15 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     /// without that chat being open. Nothing is reported as sent before the server said so.
     func answer(requestID: String, choiceID: String) async -> WatchAnswerOutcome {
         if let boxID = WatchRequestID.boxID(requestID) {
-            guard let decision = JarvisApprovals.Decision(rawValue: choiceID),
-                  let item = approvals.pending.first(where: { $0.id == boxID }) else { return .resolvedElsewhere }
+            guard let decision = JarvisApprovals.Decision(rawValue: choiceID) else { return .resolvedElsewhere }
+            // The Watch saw it in a snapshot; a list this phone has not read yet can still hold it.
+            if !approvals.pending.contains(where: { $0.id == boxID }) { await approvals.refresh() }
+            guard let item = approvals.pending.first(where: { $0.id == boxID }) else { return .resolvedElsewhere }
             await approvals.decide(item, decision)
             // The bridge's own sentence for a refusal, before the card's words replace it.
             if let refusal = approvals.refusal(for: boxID) { return .failed(refusal.errorDescription ?? "") }
             if !approvals.pending.contains(where: { $0.id == boxID }) { return .sent }
-            return approvals.cardErrors[boxID].map { .failed($0.message) }
+            return approvals.cardErrors[boxID].map { WatchAnswerOutcome.failed($0.message) }
                 ?? outcome(.uncertain, id: requestID)
         }
         guard let target = WatchRequestID.runtime(requestID),
@@ -284,15 +286,11 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     // MARK: Calls
 
-    /// The phone's call as it changes, for the Watch's call screen. Only the three fields the
-    /// Watch mirrors are watched, so the audio level does not send anything.
+    /// The phone's call as it changes, for the Watch's call screen, without the unchanged.
     private func observeCalls() {
-        callObservation = Publishers.CombineLatest3(calls.$callState, calls.$lastTranscript, calls.$isCallMuted)
-            .map { [calls] state, transcript, muted in
-                WatchCallState(callID: calls.watchCallID, state: state, muted: muted, transcript: transcript)
-            }
+        callObservation = calls.watchCallUpdates
             .removeDuplicates()
-            .sink { [weak self] state in MainActor.assumeIsolated { self?.push(.callState(state)) } }
+            .sink { [weak self] state in self?.push(.callState(state)) }
     }
 
     // MARK: Sending

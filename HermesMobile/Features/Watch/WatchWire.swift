@@ -179,20 +179,6 @@ extension WatchRequest {
         case id, kind, title, detail, subject, session, choices, footer, createdAt, deadline
     }
 
-    init(id: String, kind: Kind, title: String, detail: String, subject: String, session: String,
-         choices: [Choice], footer: String?, createdAt: Date?, deadline: Date?) {
-        self.id = id
-        self.kind = kind
-        self.title = title
-        self.detail = detail
-        self.subject = subject
-        self.session = session
-        self.choices = choices
-        self.footer = footer
-        self.createdAt = createdAt
-        self.deadline = deadline
-    }
-
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -319,14 +305,14 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
     let session: WatchSession
     let createdAt: Date
 
-    private enum CodingKeys: String, CodingKey { case id, transcript, session, createdAt }
-
     init(id: String = UUID().uuidString, transcript: String, session: WatchSession, createdAt: Date = Date()) {
         self.id = id
         self.transcript = transcript
         self.session = session
         self.createdAt = createdAt
     }
+
+    private enum CodingKeys: String, CodingKey { case id, transcript, session, createdAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -418,8 +404,9 @@ struct WatchCallState: Codable, Equatable, Sendable {
 
     /// Connecting or live.
     var isUp: Bool { callID != nil && (state == "connecting" || state.hasPrefix("active")) }
-    /// Over, one way or another.
-    var isEnded: Bool { callID == nil }
+    /// Over, one way or another: the phone has no call, or said this one is idle or failed. A
+    /// failure is told before the call is cleared, so the id can still be there.
+    var isEnded: Bool { callID == nil || state == "idle" || state.hasPrefix("failed") }
 }
 
 /// The bridge's pushes as the Watch reads them.
