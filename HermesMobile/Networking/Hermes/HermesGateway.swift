@@ -451,8 +451,8 @@ private extension HermesCall {
     var isCancellationSafe: Bool {
         switch self {
         case .fileAttach, .completePath, .completeFolder, .completeSlash, .subagentList, .subagentTail,
-             .sessionActiveList, .delegationStatus, .sessionMostRecent, .profilesList, .profileModelOptions, .projectsTree,
-             .commitMessage: return true
+             .sessionActiveList, .delegationStatus, .sessionMostRecent, .approvalPending, .profilesList,
+             .profileModelOptions, .projectsTree, .commitMessage: return true
         default: return false
         }
     }
@@ -463,8 +463,8 @@ private extension HermesCall {
     /// connection; the socket stays for the others.
     var timesOutLocally: Bool {
         switch self {
-        case .subagentList, .subagentTail, .sessionActiveList, .delegationStatus, .sessionMostRecent, .completeSlash,
-             .slashExec, .profileModelOptions, .projectsTree, .completeFolder, .commitMessage: return true
+        case .subagentList, .subagentTail, .sessionActiveList, .delegationStatus, .sessionMostRecent, .approvalPending,
+             .completeSlash, .slashExec, .profileModelOptions, .projectsTree, .completeFolder, .commitMessage: return true
         case .completePath(_, _, _, let timesOutLocally): return timesOutLocally
         default: return false
         }

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import PushKit
 import CallKit
@@ -92,6 +93,89 @@ final class CallManager: NSObject, ObservableObject {
         }
     }
 
+    // MARK: The Watch's hand on the live call
+
+    /// The push's `call_id` while a push-originated call is up, so the Watch can tell its own
+    /// call from another. A direct call has none: the Watch never saw it. The payload is set a
+    /// few lines before the call is, and it is cleared a few lines before the phone says the call
+    /// is over, so "up" is the CallKit call, not the payload.
+    var watchCallID: String? {
+        guard let payload = pendingAnswerPayload, payload.scheduledBy != "ios-app-direct",
+              activeCallUUID != nil else { return nil }
+        return payload.callID
+    }
+
+    /// The push call that ended last. The mirror still names it once the phone says the call is
+    /// over: the Watch may still be ringing that id, and acts only on a mirror of the call it
+    /// holds, so a stale "idle" cannot drop a fresh ring.
+    private var lastEndedPushCallID: String?
+
+    /// What the mirror calls the phone's call: the live push call, or the one that just ended.
+    /// `state` is the state being reported, not the stored one: `@Published` emits before the
+    /// value is set, so when `watchCallUpdates` reports `idle` the stored state is still the
+    /// call's, and a mirror read from it would name no call for a Watch still ringing it.
+    private func mirrorCallID(state: String) -> String? {
+        if let live = watchCallID { return live }
+        return state == "idle" || state.hasPrefix("failed") ? lastEndedPushCallID : nil
+    }
+
+    /// The call as the Watch mirrors it (`PhoneWatchLink`).
+    var watchCallState: WatchCallState {
+        WatchCallState(callID: mirrorCallID(state: callState), state: callState, muted: isCallMuted, transcript: lastTranscript)
+    }
+
+    /// That, each time the state, the transcript or the mute changes. It starts with the call as
+    /// it is now. The audio level is left out, so the Watch hears nothing per frame.
+    var watchCallUpdates: AnyPublisher<WatchCallState, Never> {
+        Publishers.CombineLatest3($callState, $lastTranscript, $isCallMuted)
+            .map { [weak self] state, transcript, muted in
+                WatchCallState(callID: self?.mirrorCallID(state: state), state: state, muted: muted, transcript: transcript)
+            }
+            .eraseToAnyPublisher()
+    }
+
+    /// The Watch's answer to the call `callID` names: CallKit takes the same answer action the
+    /// phone's own screen drives, so the media path is unchanged, and the speaker comes on
+    /// because the iPhone is now the call's speaker.
+    func answerFromWatch(callID: String) {
+        guard let uuid = activeCallUUID, watchCallID == callID, callState == "ringing" else { return }
+        isWatchAnswered = true
+        let taken: @Sendable (Error?) -> Void = { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let error { self.handleConnectionFailure(error.localizedDescription); return }
+                self.setSpeaker(true)
+            }
+        }
+        if let answeringWith {
+            answeringWith(uuid, taken)
+        } else {
+            callController?.request(CXTransaction(action: CXAnswerCallAction(call: uuid)), completion: taken)
+        }
+    }
+
+    /// The Watch hung up, or declined while ringing: the phone's call ends the same way.
+    func endFromWatch(callID: String) {
+        guard watchCallID == callID else { return }
+        endActiveCall()
+    }
+
+    /// The Watch's mute button: the same state the phone's screens drive.
+    func setMutedFromWatch(callID: String, muted: Bool) {
+        guard watchCallID == callID, muted != isCallMuted else { return }
+        toggleMuteFromInChat()
+    }
+
+    /// Tells the bridge a push-originated call is over, so it stops the Watch ringing with a
+    /// silent push (`POST /bridge/call/ended`): when the phone answers or declines, and when a
+    /// call ends. A Watch-answered call waits for its end, or the push would hang up the Watch's
+    /// own call screen. A direct call is not the bridge's to end.
+    private func tellBridgeCallEnded() {
+        guard let callID = watchCallID else { return }
+        if let bridgeNotice { bridgeNotice(callID); return }
+        Task { _ = try? await JarvisCallEndpoints.bridgeRequest("call/ended", method: "POST", body: ["call_id": callID]) }
+    }
+
     struct VoIPPayload {
         let reason: String
         let callID: String
@@ -103,15 +187,28 @@ final class CallManager: NSObject, ObservableObject {
 
     /// What an outgoing call asks CallKit: the call to start, and whether CallKit took it.
     typealias StartRequest = (_ call: UUID, _ completion: @escaping @Sendable (Error?) -> Void) -> Void
+    /// The same for the Watch's answer to a ringing call.
+    typealias AnswerRequest = StartRequest
 
     /// `startRequest` answers an outgoing call's start request in place of CallKit, so
-    /// `placeDirectCall` runs in a test without a provider or a call.
-    init(requestingStartWith startRequest: StartRequest?) {
+    /// `placeDirectCall` runs in a test without a provider or a call; `answeringWith` does the
+    /// same for a Watch answer, and `notifyingBridgeOfEnd` hears the `call_id` instead of the
+    /// bridge. Any of the three also keeps `handleVoIPPayload` from making a provider.
+    init(requestingStartWith startRequest: StartRequest?, answeringWith: AnswerRequest? = nil,
+         notifyingBridgeOfEnd: ((String) -> Void)? = nil) {
         self.startRequest = startRequest
+        self.answeringWith = answeringWith
+        self.bridgeNotice = notifyingBridgeOfEnd
         super.init()
     }
 
     private let startRequest: StartRequest?
+    private let answeringWith: AnswerRequest?
+    private let bridgeNotice: ((String) -> Void)?
+    private var isDrivenByTest: Bool { startRequest != nil || answeringWith != nil }
+    /// The Watch answered the live call. Its call screen follows the phone's then, and the
+    /// bridge is told the call ended only when it really does, not at the answer.
+    private var isWatchAnswered = false
 
     // MARK: PushKit registration
 
@@ -137,6 +234,26 @@ final class CallManager: NSObject, ObservableObject {
     /// nonisolated — every call site (MainActor and PushKit queue) reads the
     /// same value. UserDefaults itself is thread-safe.
     private nonisolated static let tokenKey = "jarvis.push.voiptoken"
+    /// The Watch's own PushKit token, as it last reported it over WatchConnectivity. It goes to
+    /// the bridge with the phone's, so the bridge rings both.
+    private nonisolated static let watchTokenKey = "jarvis.push.watchtoken"
+
+    /// `POST /bridge/register`'s body: the phone's token, its bundle, and the Watch's token
+    /// when the phone has one. An empty Watch token clears the bridge's.
+    static func registrationBody(deviceToken: String, watchToken: String?, bundleID: String) -> [String: Any] {
+        var body: [String: Any] = ["device_token": deviceToken, "bundle_id": bundleID]
+        if let watchToken { body["watch_token"] = watchToken }
+        return body
+    }
+
+    /// The Watch reported its PushKit token (or, empty, that it lost it): remembered now, and
+    /// registered with the next attempt, which starts at once when the phone's own token is in.
+    func registerWatchToken(_ token: String) {
+        guard token != UserDefaults.standard.string(forKey: Self.watchTokenKey) else { return }
+        UserDefaults.standard.set(token, forKey: Self.watchTokenKey)
+        guard let phone = UserDefaults.standard.string(forKey: Self.tokenKey), !phone.isEmpty else { return }
+        Task { await sendDeviceToken(phone) }
+    }
 
     /// Re-attempt /register using the STORED PushKit token. Called when
     /// isAuthed flips true (password login OR manual token in Settings).
@@ -235,6 +352,7 @@ final class CallManager: NSObject, ObservableObject {
         isCallMuted = false
         isCallHeld = false
         isCallAudioActive = false
+        isWatchAnswered = false
         // Persistent log: record the incoming call even if it's never answered
         // (PushKit may wake us while killed; this is the only trace it happened).
         // Outcome is stamped later: "answered" on connect, "missed" on decline.
@@ -242,7 +360,9 @@ final class CallManager: NSObject, ObservableObject {
 
         let uuid = UUID()
         activeCallUUID = uuid
-        setupCallUI()
+        // A test's seams answer the report themselves, with no provider or call (as a direct
+        // call's start does).
+        if !isDrivenByTest { setupCallUI() }
         callState = "ringing"
         // Report BEFORE returning from the VoIP push callback (hard requirement).
         // The PushKit completion fires only when CallKit ACCEPTS the report —
@@ -280,6 +400,7 @@ final class CallManager: NSObject, ObservableObject {
             chat: chat)
         logEntryID = CallLogStore.shared.add(reason: "JARVIS call (from iOS app)", outgoing: true)
         isCallAudioActive = false
+        isWatchAnswered = false
         // CallKit's start needs the provider; a test's request (below) answers itself, with no call.
         if startRequest == nil {
             setupCallUI()
@@ -396,6 +517,7 @@ final class CallManager: NSObject, ObservableObject {
     private func handleConnectionFailure(_ why: String, outcome: String = "failed") {
         guard activeCallUUID != nil else { return } // already ended/hangup path
         guard !callState.hasPrefix("failed") else { return }
+        tellBridgeCallEnded()
         callState = "failed: \(why)"
         JarvisClientLog.record("call", "call failed: \(why)")
         CallLogStore.shared.finish(id: logEntryID, outcome: outcome)
@@ -408,7 +530,10 @@ final class CallManager: NSObject, ObservableObject {
         localLine = nil
         remoteAudioLevel = 0
         // Same post-end redelivery memory for the failure path.
-        if let p = pendingAnswerPayload { recentlyEndedCallIDs[p.callID] = Date() }
+        if let p = pendingAnswerPayload {
+            recentlyEndedCallIDs[p.callID] = Date()
+            lastEndedPushCallID = p.callID
+        }
         pendingAnswerPayload = nil
         activeCallUUID = nil
         sessionInfo = ""
@@ -481,6 +606,7 @@ final class CallManager: NSObject, ObservableObject {
             // user let it ring out).
             CallLogStore.shared.finish(id: logEntryID, outcome: "missed")
         }
+        tellBridgeCallEnded()
         logEntryID = nil
         callStart = nil
         if let uuid = activeCallUUID { provider?.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded) }
@@ -489,7 +615,10 @@ final class CallManager: NSObject, ObservableObject {
         localLine = nil
         remoteAudioLevel = 0
         // Remember this call_id so a late APNs re-delivery can't ring again.
-        if let p = pendingAnswerPayload { recentlyEndedCallIDs[p.callID] = Date() }
+        if let p = pendingAnswerPayload {
+            recentlyEndedCallIDs[p.callID] = Date()
+            lastEndedPushCallID = p.callID
+        }
         pendingAnswerPayload = nil
         activeCallUUID = nil
         callState = "idle"
@@ -546,7 +675,9 @@ extension CallManager: PKPushRegistryDelegate {
         for attempt in 0..<5 {
             var req = URLRequest(postTo: url)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["device_token": token, "bundle_id": Bundle.main.bundleIdentifier ?? ""])
+            req.httpBody = try? JSONSerialization.data(withJSONObject: Self.registrationBody(
+                deviceToken: token, watchToken: UserDefaults.standard.string(forKey: Self.watchTokenKey),
+                bundleID: Bundle.main.bundleIdentifier ?? ""))
             if let tok = try? await JarvisVoiceAuth.shared.validAccessToken() {
                 req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
             }
@@ -603,6 +734,9 @@ extension CallManager: CXProviderDelegate {
         // nonisolated func (cannot await), and blocking it would only
         // delay CallKit — fulfill() already happened above.
         Task { @MainActor in
+            // The Watch is ringing too. A Watch answer keeps its call screen; any other answer
+            // stops the ringing.
+            if !isWatchAnswered { tellBridgeCallEnded() }
             if await JarvisCallMediaFlag.resolve().media == .livekit {
                 await self.answerLiveKit()
                 return

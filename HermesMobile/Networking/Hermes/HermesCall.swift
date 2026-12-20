@@ -43,6 +43,10 @@ enum HermesCall: Equatable, Sendable {
     /// The inbox's live-status read. `current_session_id` only marks a TUI's
     /// focused row, which Hermex never has.
     case sessionActiveList
+    /// JARVIS: the approvals still waiting on one live session, as `approval.pending` replays
+    /// them. The Watch's all-sessions watcher asks each session the list shows as waiting,
+    /// whether or not a chat has it open.
+    case approvalPending(sessionID: String)
     /// JARVIS: every subagent running in the host's dashboard process, each with the session
     /// that owns it (`owner_agent_session_id`), so the Sessions list can say which sessions
     /// still have agents working in the background after their own reply ended.
@@ -299,6 +303,7 @@ enum HermesCall: Equatable, Sendable {
         case .sessionResume: return "session.resume"
         case .sessionEventsSince: return "session.events.since"
         case .sessionActiveList: return "session.active_list"
+        case .approvalPending: return "approval.pending"
         case .delegationStatus: return "delegation.status"
         case .sessionMostRecent: return "session.most_recent"
         case .promptSubmit, .promptRewind: return "prompt.submit"
@@ -404,6 +409,7 @@ enum HermesCall: Equatable, Sendable {
         case .sessionEventsSince(let sessionID, let lastSeen):
             return ["session_id": .string(sessionID), "last_seen": .number(Double(lastSeen))]
         case .sessionActiveList, .delegationStatus, .groupsCapabilities: return [:]
+        case .approvalPending(let sessionID): return ["session_id": .string(sessionID)]
         case .promptSubmit(let sessionID, let text):
             return ["session_id": .string(sessionID), "text": .string(text), "queued": .bool(true)]
         case .promptRewind(let sessionID, let text, let rowID, let deep):
@@ -534,7 +540,7 @@ enum HermesCall: Equatable, Sendable {
         case .sessionCompress(let runtime, let focus, let profile):
             valid = !runtime.isEmpty && !profile.isEmpty && focus?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true
         case .sessionTitle(let sessionID), .commandsCatalog(let sessionID), .subagentList(let sessionID),
-             .sessionClose(let sessionID), .sessionUndo(let sessionID):
+             .sessionClose(let sessionID), .sessionUndo(let sessionID), .approvalPending(let sessionID):
             valid = !sessionID.isEmpty
         case .sessionRename(let runtime, let title):
             valid = !runtime.isEmpty && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

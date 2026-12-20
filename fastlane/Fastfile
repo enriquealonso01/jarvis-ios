@@ -23,14 +23,17 @@ TARGETS = {
   "HermesLiveActivityWidget" => ["#{APP_ID}.liveactivitywidget",
                                  "HermesLiveActivityWidget/Resources/HermesLiveActivityWidget.entitlements", %w[APP_GROUPS]],
   "HermesNotificationService" => ["#{APP_ID}.notifications",
-                                  "HermesNotificationService/Resources/HermesNotificationService.entitlements", []]
+                                  "HermesNotificationService/Resources/HermesNotificationService.entitlements", []],
+  "JarvisWatchApp" => ["#{APP_ID}.watchkitapp",
+                       "JarvisWatchApp/Resources/JarvisWatchApp.entitlements", %w[PUSH_NOTIFICATIONS]]
 }.freeze
 
 PORTAL_NAMES = {
   "HermesMobile" => "JARVIS",
   "HermesShareExtension" => "JARVIS Share Extension",
   "HermesLiveActivityWidget" => "JARVIS Live Activity",
-  "HermesNotificationService" => "JARVIS Notification Service"
+  "HermesNotificationService" => "JARVIS Notification Service",
+  "JarvisWatchApp" => "JARVIS Watch"
 }.freeze
 
 def asc_api_key

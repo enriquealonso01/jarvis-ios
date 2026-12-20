@@ -661,6 +661,33 @@
 		7AB1C0DED0E6F3A59E5253FD /* TextMessageOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB1C0DE82EFED9F383137B6 /* TextMessageOutbox.swift */; };
 		501BF16DB5545BEECED36868 /* VoiceMicTouchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8069AE6B4999D54C0F3CF55D /* VoiceMicTouchHost.swift */; };
 		E324E8E9145815A6AE7CFF45 /* VoiceMicTouchHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765A674EA499DE6CB769E121 /* VoiceMicTouchHostTests.swift */; };
+		D1A7000000000000000001 /* WatchWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000005 /* WatchWire.swift */; };
+		D1A7000000000000000002 /* WatchRequestsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000006 /* WatchRequestsStore.swift */; };
+		D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */; };
+		D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000008 /* PhoneWatchLink.swift */; };
+		DEC000000000000000000002 /* WatchWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000001 /* WatchWireTests.swift */; };
+		DEC000000000000000000004 /* WatchRequestsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000003 /* WatchRequestsStoreTests.swift */; };
+		DEC000000000000000000006 /* AllSessionsRequestWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */; };
+		DEC000000000000000000008 /* CallManagerWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000007 /* CallManagerWatchTests.swift */; };
+		DEC00000000000000000000A /* PhoneWatchLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000009 /* PhoneWatchLinkTests.swift */; };
+		DEC000000000000000000026 /* JarvisWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000017 /* JarvisWatchApp.swift */; };
+		DEC000000000000000000027 /* WatchAppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000018 /* WatchAppDelegate.swift */; };
+		DEC000000000000000000028 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000019 /* HomeView.swift */; };
+		DEC000000000000000000029 /* RequestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000001A /* RequestsView.swift */; };
+		DEC00000000000000000002A /* RequestPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000001B /* RequestPresentation.swift */; };
+		DEC00000000000000000002B /* RequestNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000001C /* RequestNotifications.swift */; };
+		DEC00000000000000000002C /* NoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000001D /* NoteView.swift */; };
+		DEC00000000000000000002D /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000001E /* CallView.swift */; };
+		DEC00000000000000000002E /* WatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000001F /* WatchModel.swift */; };
+		DEC00000000000000000002F /* WatchPhoneLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000020 /* WatchPhoneLink.swift */; };
+		DEC000000000000000000030 /* WatchCallCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000021 /* WatchCallCenter.swift */; };
+		DEC000000000000000000031 /* WatchWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000005 /* WatchWire.swift */; };
+		DEC000000000000000000032 /* WatchRequestsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000006 /* WatchRequestsStore.swift */; };
+		DEC000000000000000000033 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000022 /* Assets.xcassets */; };
+		DEC000000000000000000034 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000023 /* Localizable.xcstrings */; };
+		DEC000000000000000000035 /* JarvisWatchApp.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000000C /* JarvisWatchApp.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D1A7000000000000000000B /* WatchCallWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000A /* WatchCallWire.swift */; };
+		D1A7000000000000000000C /* WatchCallWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000A /* WatchCallWire.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -692,6 +719,13 @@
 			remoteGlobalIDString = 559000000000000000000040;
 			remoteInfo = HermesNotificationService;
 		};
+		DEC000000000000000000012 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A2B3C4D5E6F700000000070 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DEC00000000000000000000B;
+			remoteInfo = JarvisWatchApp;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -706,6 +740,17 @@
 				559000000000000000000004 /* HermesNotificationService.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DEC000000000000000000011 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				DEC000000000000000000035 /* JarvisWatchApp.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -1358,6 +1403,32 @@
 		7AB1C0DE82EFED9F383137B6 /* TextMessageOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextMessageOutbox.swift; sourceTree = "<group>"; };
 		8069AE6B4999D54C0F3CF55D /* VoiceMicTouchHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMicTouchHost.swift; sourceTree = "<group>"; };
 		765A674EA499DE6CB769E121 /* VoiceMicTouchHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMicTouchHostTests.swift; sourceTree = "<group>"; };
+		D1A7000000000000000005 /* WatchWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWire.swift; sourceTree = "<group>"; };
+		D1A7000000000000000006 /* WatchRequestsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStore.swift; sourceTree = "<group>"; };
+		D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcher.swift; sourceTree = "<group>"; };
+		D1A7000000000000000008 /* PhoneWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLink.swift; sourceTree = "<group>"; };
+		D1A7000000000000000000A /* WatchCallWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCallWire.swift; sourceTree = "<group>"; };
+		DEC000000000000000000001 /* WatchWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWireTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000003 /* WatchRequestsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStoreTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcherTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000007 /* CallManagerWatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallManagerWatchTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000009 /* PhoneWatchLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLinkTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000017 /* JarvisWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisWatchApp.swift; sourceTree = "<group>"; };
+		DEC000000000000000000018 /* WatchAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAppDelegate.swift; sourceTree = "<group>"; };
+		DEC000000000000000000019 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		DEC00000000000000000001A /* RequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestsView.swift; sourceTree = "<group>"; };
+		DEC00000000000000000001B /* RequestPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestPresentation.swift; sourceTree = "<group>"; };
+		DEC00000000000000000001C /* RequestNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestNotifications.swift; sourceTree = "<group>"; };
+		DEC00000000000000000001D /* NoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteView.swift; sourceTree = "<group>"; };
+		DEC00000000000000000001E /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
+		DEC00000000000000000001F /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
+		DEC000000000000000000020 /* WatchPhoneLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPhoneLink.swift; sourceTree = "<group>"; };
+		DEC000000000000000000021 /* WatchCallCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCallCenter.swift; sourceTree = "<group>"; };
+		DEC000000000000000000022 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
+		DEC000000000000000000024 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
+		DEC000000000000000000025 /* JarvisWatchApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Resources/JarvisWatchApp.entitlements; sourceTree = "<group>"; };
+		DEC000000000000000000023 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
+		DEC00000000000000000000C /* JarvisWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JarvisWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1405,6 +1476,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DEC000000000000000000010 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -1417,6 +1495,7 @@
 				B5A100000000000000000051 /* HermesShareExtension */,
 				A04500000000000000000021 /* HermesLiveActivityWidget */,
 				559000000000000000000020 /* HermesNotificationService */,
+				DEC00000000000000000000D /* JarvisWatchApp */,
 				1A2B3C4D5E6F700000000032 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -1450,6 +1529,7 @@
 				B5A100000000000000000017 /* HermesShareExtension.appex */,
 				A04500000000000000000017 /* HermesLiveActivityWidget.appex */,
 				559000000000000000000014 /* HermesNotificationService.appex */,
+				DEC00000000000000000000C /* JarvisWatchApp.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -1476,6 +1556,11 @@
 				765A674EA499DE6CB769E121 /* VoiceMicTouchHostTests.swift */,
 				1A0000000000000000000F08 /* QuickVoiceTests.swift */,
 				1A0000000000000000000F09 /* AppIntentCallJarvisTests.swift */,
+				DEC000000000000000000001 /* WatchWireTests.swift */,
+				DEC000000000000000000003 /* WatchRequestsStoreTests.swift */,
+				DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */,
+				DEC000000000000000000007 /* CallManagerWatchTests.swift */,
+				DEC000000000000000000009 /* PhoneWatchLinkTests.swift */,
 				9CE647B698F8280BCC342068 /* JarvisClientLogTests.swift */,
 				D288D5E859CDB14194854AD9 /* JarvisWidgetTests.swift */,
 				5883B5E758A7612AB74148ED /* JarvisFilesTests.swift */,
@@ -1806,6 +1891,7 @@
 				2EE6D050A0B72E36A5F57D59 /* RichBlocks */,
 				30610250CB879B8661165BFB /* CommandCenter */,
 				181590712BA0EA34CC8731A2 /* Approvals */,
+				D1A7000000000000000009 /* Watch */,
 				4752BA7FE4609D944A42DA54 /* Documents */,
 				760C4365BFA3BC653889E180 /* Calls */,
 				B48200000000000000000001 /* BotProfileAppearance.swift */,
@@ -2373,6 +2459,40 @@
 			path = Diagnostics;
 			sourceTree = "<group>";
 		};
+		D1A7000000000000000009 /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				D1A7000000000000000005 /* WatchWire.swift */,
+				D1A7000000000000000006 /* WatchRequestsStore.swift */,
+				D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */,
+				D1A7000000000000000008 /* PhoneWatchLink.swift */,
+				D1A7000000000000000000A /* WatchCallWire.swift */,
+			);
+			path = Watch;
+			sourceTree = "<group>";
+		};
+		DEC00000000000000000000D /* JarvisWatchApp */ = {
+			isa = PBXGroup;
+			children = (
+				DEC000000000000000000017 /* JarvisWatchApp.swift */,
+				DEC000000000000000000018 /* WatchAppDelegate.swift */,
+				DEC000000000000000000019 /* HomeView.swift */,
+				DEC00000000000000000001A /* RequestsView.swift */,
+				DEC00000000000000000001B /* RequestPresentation.swift */,
+				DEC00000000000000000001C /* RequestNotifications.swift */,
+				DEC00000000000000000001D /* NoteView.swift */,
+				DEC00000000000000000001E /* CallView.swift */,
+				DEC00000000000000000001F /* WatchModel.swift */,
+				DEC000000000000000000020 /* WatchPhoneLink.swift */,
+				DEC000000000000000000021 /* WatchCallCenter.swift */,
+				DEC000000000000000000022 /* Assets.xcassets */,
+				DEC000000000000000000023 /* Localizable.xcstrings */,
+				DEC000000000000000000024 /* Info.plist */,
+				DEC000000000000000000025 /* JarvisWatchApp.entitlements */,
+			);
+			path = JarvisWatchApp;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -2384,6 +2504,7 @@
 				1A2B3C4D5E6F700000000060 /* Resources */,
 				1A2B3C4D5E6F700000000020 /* Frameworks */,
 				B5A100000000000000000023 /* Embed App Extensions */,
+				DEC000000000000000000011 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
@@ -2391,6 +2512,7 @@
 				B5A100000000000000000031 /* PBXTargetDependency */,
 				A04500000000000000000031 /* PBXTargetDependency */,
 				559000000000000000000031 /* PBXTargetDependency */,
+				DEC000000000000000000013 /* PBXTargetDependency */,
 			);
 			name = HermesMobile;
 			packageProductDependencies = (
@@ -2478,6 +2600,23 @@
 			productReference = 559000000000000000000014 /* HermesNotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		DEC00000000000000000000B /* JarvisWatchApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DEC000000000000000000014 /* Build configuration list for PBXNativeTarget "JarvisWatchApp" */;
+			buildPhases = (
+				DEC00000000000000000000E /* Sources */,
+				DEC00000000000000000000F /* Resources */,
+				DEC000000000000000000010 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = JarvisWatchApp;
+			productName = JarvisWatchApp;
+			productReference = DEC00000000000000000000C /* JarvisWatchApp.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -2502,6 +2641,9 @@
 						CreatedOnToolsVersion = 26.4.1;
 					};
 					559000000000000000000040 = {
+						CreatedOnToolsVersion = 26.4.1;
+					};
+					DEC00000000000000000000B = {
 						CreatedOnToolsVersion = 26.4.1;
 					};
 				};
@@ -2551,6 +2693,7 @@
 				B5A100000000000000000040 /* HermesShareExtension */,
 				A04500000000000000000040 /* HermesLiveActivityWidget */,
 				559000000000000000000040 /* HermesNotificationService */,
+				DEC00000000000000000000B /* JarvisWatchApp */,
 			);
 		};
 /* End PBXProject section */
@@ -2594,6 +2737,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DEC00000000000000000000F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DEC000000000000000000033 /* Assets.xcassets in Resources */,
+				DEC000000000000000000034 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -2616,6 +2768,11 @@
 				C0E6380A4FB76BD5F043A1AE /* JarvisApprovals.swift in Sources */,
 				AE4A7080FFDBF9F4263CC246 /* JarvisApprovalSigner.swift in Sources */,
 				964E854E4CAFA0C7F82212FA /* JarvisApprovalsStore.swift in Sources */,
+				D1A7000000000000000001 /* WatchWire.swift in Sources */,
+				D1A7000000000000000002 /* WatchRequestsStore.swift in Sources */,
+				D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */,
+				D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */,
+				D1A7000000000000000000B /* WatchCallWire.swift in Sources */,
 				32CA4E46391C2E69D2A69331 /* JarvisApprovalsView.swift in Sources */,
 				FEDCF4F9529FC3E49C78F5A4 /* JarvisApprovalCard.swift in Sources */,
 				A12F1EC764CDF3FDAE543ECF /* ChatPDFExport.swift in Sources */,
@@ -3017,6 +3174,11 @@
 				E324E8E9145815A6AE7CFF45 /* VoiceMicTouchHostTests.swift in Sources */,
 				1A0000000000000000000E09 /* QuickVoiceTests.swift in Sources */,
 				1A0000000000000000000E0A /* AppIntentCallJarvisTests.swift in Sources */,
+				DEC000000000000000000002 /* WatchWireTests.swift in Sources */,
+				DEC000000000000000000004 /* WatchRequestsStoreTests.swift in Sources */,
+				DEC000000000000000000006 /* AllSessionsRequestWatcherTests.swift in Sources */,
+				DEC000000000000000000008 /* CallManagerWatchTests.swift in Sources */,
+				DEC00000000000000000000A /* PhoneWatchLinkTests.swift in Sources */,
 				9E49A0E315D54C92FBAB395E /* JarvisClientLogTests.swift in Sources */,
 				BC887AA37FC423650C10BA6C /* JarvisWidgetTests.swift in Sources */,
 				C80F1E6C44BFF736CDC8FFCD /* JarvisFilesTests.swift in Sources */,
@@ -3264,6 +3426,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DEC00000000000000000000E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DEC000000000000000000026 /* JarvisWatchApp.swift in Sources */,
+				DEC000000000000000000027 /* WatchAppDelegate.swift in Sources */,
+				DEC000000000000000000028 /* HomeView.swift in Sources */,
+				DEC000000000000000000029 /* RequestsView.swift in Sources */,
+				DEC00000000000000000002A /* RequestPresentation.swift in Sources */,
+				DEC00000000000000000002B /* RequestNotifications.swift in Sources */,
+				DEC00000000000000000002C /* NoteView.swift in Sources */,
+				DEC00000000000000000002D /* CallView.swift in Sources */,
+				DEC00000000000000000002E /* WatchModel.swift in Sources */,
+				DEC00000000000000000002F /* WatchPhoneLink.swift in Sources */,
+				DEC000000000000000000030 /* WatchCallCenter.swift in Sources */,
+				DEC000000000000000000031 /* WatchWire.swift in Sources */,
+				D1A7000000000000000000C /* WatchCallWire.swift in Sources */,
+				DEC000000000000000000032 /* WatchRequestsStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -3286,6 +3469,11 @@
 			isa = PBXTargetDependency;
 			target = 559000000000000000000040 /* HermesNotificationService */;
 			targetProxy = 559000000000000000000030 /* PBXContainerItemProxy */;
+		};
+		DEC000000000000000000013 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DEC00000000000000000000B /* JarvisWatchApp */;
+			targetProxy = DEC000000000000000000012 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -3695,6 +3883,64 @@
 			};
 			name = Release;
 		};
+		DEC000000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = JarvisWatchApp/Resources/JarvisWatchApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = JarvisWatchApp/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_IDENTIFIER).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Debug;
+		};
+		DEC000000000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = JarvisWatchApp/Resources/JarvisWatchApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = JarvisWatchApp/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_IDENTIFIER).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -3748,6 +3994,15 @@
 			buildConfigurations = (
 				A04500000000000000000042 /* Debug */,
 				A04500000000000000000043 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DEC000000000000000000014 /* Build configuration list for PBXNativeTarget "JarvisWatchApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DEC000000000000000000015 /* Debug */,
+				DEC000000000000000000016 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
