@@ -10,6 +10,11 @@ The VoIP push payload carries {reason, gateway_ws, call_id}; the app wakes,
 shows CallKit UI, and connects its WebRTC view to the voice gateway using
 the same flow as the Control Center orb.
 
+The Apple Watch app rings with the phone: the phone forwards the Watch's own PushKit
+token as `watch_token` on POST /register, every VoIP push goes to both devices (the
+Watch on its own topic), and POST /call/ended (app Bearer) tells the Watch to stop
+ringing when the phone answered, declined or hung up.
+
 APNs auth: .p8 key + key id + team id are read from the gateway secret scope
 at runtime (file /opt/jarvis-ios-bridge/apns.env, root-only). NEVER in git.
 """
@@ -112,9 +117,24 @@ def _bump_push_counters(ok: bool) -> None:
         print(f"[bridge] push-counter write failed (non-fatal): {e}")
 
 
-def _send_voip(device_token: str, payload: dict) -> bool:
-    """Send a VoIP push via APNs over HTTP/2 (httpx + h2) with provider-token
-    JWT auth (pyjwt ES256, kid header). Config/token read per call.
+# The Apple Watch app (JarvisWatchApp) rings through the same bridge: the phone forwards the
+# Watch's own PushKit token as `watch_token` on /register, and every VoIP send goes to both.
+WATCH_BUNDLE_ID = "com.enriquecodes.jarvis.watchkitapp"
+WATCH_VOIP_TOPIC = WATCH_BUNDLE_ID + ".voip"
+
+
+def _phone_voip_topic(cfg: dict) -> str:
+    return cfg.get("APNS_BUNDLE_ID", "com.enriquecodes.jarvis") + ".voip"
+
+
+def _send_voip(device_token: str, payload: dict, topic: str, error_key: str = "LAST_PUSH_ERROR",
+               token_name: str = "DEVICE_TOKEN") -> bool:
+    """Send one VoIP push via APNs over HTTP/2 (httpx + h2) with provider-token
+    JWT auth (pyjwt ES256, kid header), on `topic` (the phone's `<bundle>.voip` or the
+    Watch's own). Config/token read per call.
+
+    `error_key` names the env key a failure is recorded under, so a Watch send can never
+    clear the phone's LAST_PUSH_ERROR by succeeding (and the other way round).
 
     Failure must be LOUD: a silent False here is indistinguishable from "no
     phone registered" for every caller (scheduler, /call, call_enrique.py).
@@ -130,7 +150,7 @@ def _send_voip(device_token: str, payload: dict) -> bool:
     key_id, team_id = cfg.get("APNS_KEY_ID"), cfg.get("APNS_TEAM_ID")
     p8 = Path(cfg.get("APNS_P8_PATH", ""))
     if not (key_id and team_id and p8.exists()):
-        _save_env_key("LAST_PUSH_ERROR", "unconfigured")
+        _save_env_key(error_key, "unconfigured")
         # Not yet configured: log-and-ack so the loop agent can still develop.
         # NOT counted in push counters — nothing reached Apple (attempt-only
         # semantics: push_ok/push_fail count real Apple round-trips).
@@ -140,14 +160,14 @@ def _send_voip(device_token: str, payload: dict) -> bool:
         # No registered device (or snapshot empty): nothing to push to.
         # Distinct log line so "no device" never masquerades as "APNs broken".
         # NOT counted (see above — no Apple round-trip happened).
-        print("[bridge] push skipped: no DEVICE_TOKEN registered yet")
+        print(f"[bridge] push skipped: no {token_name} registered yet")
         return False
     import jwt  # pyjwt
     from httpx import Client
     token = jwt.encode({"iss": team_id, "iat": int(time.time())}, p8.read_text(), algorithm="ES256", headers={"kid": key_id})
     headers = {
         "authorization": f"bearer {token}",
-        "apns-topic": cfg.get("APNS_BUNDLE_ID", "com.enriquecodes.jarvis") + ".voip",
+        "apns-topic": topic,
         "apns-push-type": "voip",
         "apns-priority": "10",
     }
@@ -163,12 +183,12 @@ def _send_voip(device_token: str, payload: dict) -> bool:
             r = c.post(url, headers=headers, json={"aps": {}, **payload})
     except Exception as e:
         print(f"[bridge] APNs push TRANSPORT ERROR: {type(e).__name__}: {e} "
-              f"(host={'sandbox' if cfg.get('APNS_SANDBOX') == '1' else 'production'})")
-        _save_env_key("LAST_PUSH_ERROR", f"transport {type(e).__name__} at {int(time.time())}")
+              f"(topic={topic}, host={'sandbox' if cfg.get('APNS_SANDBOX') == '1' else 'production'})")
+        _save_env_key(error_key, f"transport {type(e).__name__} at {int(time.time())}")
         _bump_push_counters(False)
         return False
     if r.status_code == 200:
-        _save_env_key("LAST_PUSH_ERROR", "")
+        _save_env_key(error_key, "")
         _bump_push_counters(True)
         return True
     try:
@@ -176,10 +196,23 @@ def _send_voip(device_token: str, payload: dict) -> bool:
     except Exception:
         reason = (r.text or "")[:120]
     print(f"[bridge] APNs push REJECTED: HTTP {r.status_code} {reason} "
-          f"(topic={headers['apns-topic']}, host={'sandbox' if cfg.get('APNS_SANDBOX') == '1' else 'production'})")
-    _save_env_key("LAST_PUSH_ERROR", f"{r.status_code} {reason} at {int(time.time())}")
+          f"(topic={topic}, host={'sandbox' if cfg.get('APNS_SANDBOX') == '1' else 'production'})")
+    _save_env_key(error_key, f"{r.status_code} {reason} at {int(time.time())}")
     _bump_push_counters(False)
     return False
+
+
+def _send_call(device_token: str, payload: dict) -> bool:
+    """One call's VoIP push to every device that rings: the phone first (its `<bundle>.voip`
+    topic), then the Watch when one registered a token. The payload is the same for both.
+    True when at least one went out, so a phone-less Watch setup is neither retried ten
+    times nor dropped; the scheduler retries only when nothing rang."""
+    cfg = _load_env()
+    phone_ok = _send_voip(device_token, payload, _phone_voip_topic(cfg))
+    watch_token = cfg.get("WATCH_DEVICE_TOKEN", "")
+    watch_ok = watch_token and _send_voip(watch_token, payload, WATCH_VOIP_TOPIC,
+                                          error_key="LAST_WATCH_PUSH_ERROR", token_name="WATCH_DEVICE_TOKEN")
+    return phone_ok or bool(watch_ok)
 
 
 class CallReq(BaseModel):
@@ -240,7 +273,9 @@ def health():
             counters = {}
     return {"ok": True, "apns_configured": bool(cfg.get("APNS_KEY_ID")),
             "device_registered": bool(cfg.get("DEVICE_TOKEN")),
+            "watch_registered": bool(cfg.get("WATCH_DEVICE_TOKEN")),
             "last_push_error": cfg.get("LAST_PUSH_ERROR", ""),
+            "last_watch_push_error": cfg.get("LAST_WATCH_PUSH_ERROR", ""),
             "push_ok": int(counters.get("push_ok", 0)),
             "push_fail": int(counters.get("push_fail", 0)),
             "scheduled": len(_load_schedule()),
@@ -348,7 +383,7 @@ def _run_scheduler_tick() -> None:
             # to the snapshot only when nothing is registered keeps old
             # state working but never pushes at a dead token.
             live_token = _load_env().get("DEVICE_TOKEN", "")
-            ok = _send_voip(live_token or item.get("device_token", ""), payload)
+            ok = _send_call(live_token or item.get("device_token", ""), payload)
         except Exception as e:
             print(f"[bridge] scheduler: push error for {item.get('call_id', '?')}: {e}")
             ok = False
@@ -383,6 +418,9 @@ def _scheduler_loop() -> None:
 class RegisterReq(BaseModel):
     device_token: str
     bundle_id: str | None = None
+    # The Watch's own PushKit token, forwarded by the phone. Absent leaves the stored one
+    # alone; "" clears it.
+    watch_token: str | None = None
 
 
 class CancelReq(BaseModel):
@@ -570,7 +608,20 @@ async def register(request: Request, x_bridge_sig: str = Header(default="")):
         raise HTTPException(status_code=400,
                             detail="device_token must be lowercase hex (0-9a-f); refusing to overwrite a working registration")
     _save_env_key("DEVICE_TOKEN", token)
-    return {"registered": True, "token_len": len(token)}
+    # The Watch's own PushKit token (the phone forwards it over WatchConnectivity): the same
+    # shape, its own key, so every VoIP send rings both. "" clears it; absent changes nothing.
+    watch = (req.watch_token or "").strip().lower()
+    if watch:
+        # Same rule as /approvals/register's alert_token: a PushKit token is lowercase hex,
+        # and a malformed one would ring nothing while watch_registered reads true.
+        if not 64 <= len(watch) <= 200 or any(c not in "0123456789abcdef" for c in watch):
+            raise HTTPException(status_code=400,
+                                detail="watch_token must be the Watch's PushKit device token as lowercase hex")
+        _save_env_key("WATCH_DEVICE_TOKEN", watch)
+    elif req.watch_token is not None:
+        _save_env_key("WATCH_DEVICE_TOKEN", "")
+    return {"registered": True, "token_len": len(token),
+            "watch_registered": bool(_load_env().get("WATCH_DEVICE_TOKEN"))}
 
 
 @app.get("/schedule/list")
@@ -661,8 +712,25 @@ async def call(request: Request, x_bridge_sig: str = Header(default="")):
     req.reason = _validate_push_text(req.reason, req.scheduled_by)
     call_id = str(uuid.uuid4())[:8]
     device_token = _load_env().get("DEVICE_TOKEN", "")
-    ok = _send_voip(device_token, {"reason": req.reason, "call_id": call_id, "scheduled_by": req.scheduled_by, "gateway_ws": "/voice-gw"})
+    ok = _send_call(device_token, {"reason": req.reason, "call_id": call_id, "scheduled_by": req.scheduled_by, "gateway_ws": "/voice-gw"})
     return {"call_id": call_id, "pushed": ok}
+
+
+@app.post("/call/ended")
+async def call_ended(request: Request):
+    """The phone says a call is over (answered or declined there, or hung up), so the Watch
+    stops ringing. App Bearer only: an agent never ends a call. A silent background push on
+    the Watch app's own topic (no alert, no sound): the Watch app reads `jarvis.kind == "call"`
+    and ends the CallKit call whose `call_id` it names."""
+    _require_bearer(request)
+    body = json.loads(await request.body() or b"{}")
+    call_id = str(body.get("call_id") or "").strip()[:64]
+    if not call_id:
+        raise HTTPException(status_code=422, detail="call_id required — the Watch ends only the call it names")
+    payload = {"aps": {"content-available": 1},
+               "jarvis": {"kind": "call", "event": "ended", "call_id": call_id}}
+    pushed = await asyncio.to_thread(_send_watch_silent, payload)
+    return {"ok": True, "pushed": pushed}
 
 
 @app.post("/schedule")
@@ -888,39 +956,56 @@ def _send_alert(payload: dict, collapse_id: str = "") -> bool:
     """Send an ordinary (alert) push: banner, sound and/or app-icon badge. Same APNs key as the
     VoIP pushes, the app's own topic. Loud on failure like _send_voip, never raises."""
     cfg = _load_env()
+    return _apns_alert_push(payload, cfg.get("ALERT_DEVICE_TOKEN", ""),
+                            cfg.get("APNS_BUNDLE_ID", "com.enriquecodes.jarvis"), "LAST_ALERT_ERROR",
+                            collapse_id=collapse_id)
+
+
+def _send_watch_silent(payload: dict) -> bool:
+    """A silent push to the Watch app (its own topic, no alert or sound, priority 5): the
+    phone's word that a call ended. Skipped, not failed, when no Watch registered."""
+    cfg = _load_env()
+    return _apns_alert_push(payload, cfg.get("WATCH_DEVICE_TOKEN", ""), WATCH_BUNDLE_ID,
+                            "LAST_WATCH_ERROR", priority="5", what="Watch")
+
+
+def _apns_alert_push(payload: dict, device_token: str, topic: str, error_key: str,
+                     priority: str = "10", collapse_id: str = "", what: str = "alert") -> bool:
+    """One non-VoIP push to `device_token` on `topic`, through the same APNs key as the VoIP
+    pushes. A failure is logged and recorded under `error_key`; never raises."""
+    cfg = _load_env()
     key_id, team_id = cfg.get("APNS_KEY_ID"), cfg.get("APNS_TEAM_ID")
     p8 = Path(cfg.get("APNS_P8_PATH", ""))
-    token = cfg.get("ALERT_DEVICE_TOKEN", "")
     if not (key_id and team_id and p8.exists()):
-        print(f"[bridge] APNs not configured yet; would alert {payload.get('aps')}")
+        print(f"[bridge] APNs not configured yet; would {what} {payload.get('aps')}")
         return False
-    if not token:
-        print("[bridge] alert push skipped: no ALERT_DEVICE_TOKEN registered yet")
+    if not device_token:
+        print(f"[bridge] {what} push skipped: no token registered yet for {topic}")
         return False
     import jwt  # pyjwt
     from httpx import Client
     provider = jwt.encode({"iss": team_id, "iat": int(time.time())}, p8.read_text(), algorithm="ES256", headers={"kid": key_id})
-    headers = {"authorization": f"bearer {provider}", "apns-topic": cfg.get("APNS_BUNDLE_ID", "com.enriquecodes.jarvis"),
-               "apns-push-type": "alert", "apns-priority": "10"}
+    headers = {"authorization": f"bearer {provider}", "apns-topic": topic,
+               "apns-push-type": "alert", "apns-priority": priority}
     if collapse_id:
         headers["apns-collapse-id"] = collapse_id
     host = "api.sandbox.push.apple.com" if cfg.get("APNS_SANDBOX", "1") == "1" else "api.push.apple.com"
     try:
         with Client(http2=True, timeout=10) as c:
-            r = c.post(f"https://{host}/3/device/{token}", headers=headers, json=payload)
+            r = c.post(f"https://{host}/3/device/{device_token}", headers=headers, json=payload)
     except Exception as e:  # noqa: BLE001
-        print(f"[bridge] APNs alert TRANSPORT ERROR: {type(e).__name__}: {e} (host={host})")
-        _save_env_key("LAST_ALERT_ERROR", f"transport {type(e).__name__} at {int(time.time())}")
+        print(f"[bridge] APNs {what} TRANSPORT ERROR: {type(e).__name__}: {e} (host={host})")
+        _save_env_key(error_key, f"transport {type(e).__name__} at {int(time.time())}")
         return False
     if r.status_code == 200:
-        _save_env_key("LAST_ALERT_ERROR", "")
+        _save_env_key(error_key, "")
         return True
     try:
         reason = r.json().get("reason", "")
     except Exception:  # noqa: BLE001
         reason = (r.text or "")[:120]
-    print(f"[bridge] APNs alert REJECTED: HTTP {r.status_code} {reason} (topic={headers['apns-topic']}, host={host})")
-    _save_env_key("LAST_ALERT_ERROR", f"{r.status_code} {reason} at {int(time.time())}")
+    print(f"[bridge] APNs {what} REJECTED: HTTP {r.status_code} {reason} (topic={topic}, host={host})")
+    _save_env_key(error_key, f"{r.status_code} {reason} at {int(time.time())}")
     return False
 
 
