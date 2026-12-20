@@ -31,6 +31,12 @@ final class LocalizationCatalogTests: XCTestCase {
         resourceURL("HermesMobile/Resources/Localizable.xcstrings")
     }
 
+    /// The Watch app bundles its own catalog: a key the phone's catalog translates is still
+    /// English on the wrist unless it is translated here too.
+    private func watchCatalogURL() -> URL {
+        resourceURL("JarvisWatchApp/Resources/Localizable.xcstrings")
+    }
+
     /// True iff the language entry holds a non-empty value — either a plain `stringUnit` or
     /// a `plural` variation where every category is filled.
     private func hasNonEmptyValue(_ localization: [String: Any]) -> Bool {
@@ -47,14 +53,23 @@ final class LocalizationCatalogTests: XCTestCase {
     }
 
     func testShippedLanguageTranslationsHaveNoEmptyValues() throws {
-        let url = catalogURL()
+        try assertFilledInEveryShippedLanguage(catalogURL(), atLeast: 200)
+    }
+
+    func testWatchCatalogIsFilledInEveryShippedLanguage() throws {
+        try assertFilledInEveryShippedLanguage(watchCatalogURL(), atLeast: 20)
+    }
+
+    /// Every translatable key in the catalog carries a non-empty value in each shipped language,
+    /// and at least `atLeast` keys do: far fewer means something dropped.
+    private func assertFilledInEveryShippedLanguage(_ url: URL, atLeast: Int) throws {
         guard let data = try? Data(contentsOf: url) else {
             throw XCTSkip("Could not read String Catalog at \(url.path); skipping — the source tree is not present in this environment (e.g. on a physical device or a remote test runner). Runs on the simulator/CI where the checkout exists.")
         }
         let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(root["sourceLanguage"] as? String, "en", "Development language should remain English.")
         let strings = try XCTUnwrap(root["strings"] as? [String: Any])
-        XCTAssertGreaterThan(strings.count, 200, "Catalog is unexpectedly small — string extraction may have regressed.")
+        XCTAssertGreaterThan(strings.count, atLeast, "Catalog is unexpectedly small — string extraction may have regressed.")
 
         for language in Self.shippedLanguages {
             var missing: [String] = []
@@ -73,7 +88,7 @@ final class LocalizationCatalogTests: XCTestCase {
 
             XCTAssertTrue(missing.isEmpty,
                           "[\(language)] \(missing.count) translatable key(s) have no value: \(missing.sorted())")
-            XCTAssertGreaterThan(translated, 200, "[\(language)] Far fewer translations than expected — something dropped.")
+            XCTAssertGreaterThan(translated, atLeast, "[\(language)] Far fewer translations than expected — something dropped.")
         }
     }
 
