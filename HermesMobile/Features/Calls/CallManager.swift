@@ -111,14 +111,17 @@ final class CallManager: NSObject, ObservableObject {
     private var lastEndedPushCallID: String?
 
     /// What the mirror calls the phone's call: the live push call, or the one that just ended.
-    private var mirrorCallID: String? {
+    /// `state` is the state being reported, not the stored one: `@Published` emits before the
+    /// value is set, so when `watchCallUpdates` reports `idle` the stored state is still the
+    /// call's, and a mirror read from it would name no call for a Watch still ringing it.
+    private func mirrorCallID(state: String) -> String? {
         if let live = watchCallID { return live }
-        return callState == "idle" || callState.hasPrefix("failed") ? lastEndedPushCallID : nil
+        return state == "idle" || state.hasPrefix("failed") ? lastEndedPushCallID : nil
     }
 
     /// The call as the Watch mirrors it (`PhoneWatchLink`).
     var watchCallState: WatchCallState {
-        WatchCallState(callID: mirrorCallID, state: callState, muted: isCallMuted, transcript: lastTranscript)
+        WatchCallState(callID: mirrorCallID(state: callState), state: callState, muted: isCallMuted, transcript: lastTranscript)
     }
 
     /// That, each time the state, the transcript or the mute changes. It starts with the call as
@@ -126,7 +129,7 @@ final class CallManager: NSObject, ObservableObject {
     var watchCallUpdates: AnyPublisher<WatchCallState, Never> {
         Publishers.CombineLatest3($callState, $lastTranscript, $isCallMuted)
             .map { [weak self] state, transcript, muted in
-                WatchCallState(callID: self?.mirrorCallID, state: state, muted: muted, transcript: transcript)
+                WatchCallState(callID: self?.mirrorCallID(state: state), state: state, muted: muted, transcript: transcript)
             }
             .eraseToAnyPublisher()
     }
