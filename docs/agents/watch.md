@@ -22,15 +22,16 @@ the call on its speaker. The call screen says so the first time.
   sent again on its own; tapping it on the note screen takes it back into the
   draft, where it can be changed, sent again or dropped.
 
-  **It is the system dictation, the only voice input watchOS offers.** Apple
-  lists `SFSpeechRecognizer` for iOS, iPadOS, Mac Catalyst, macOS and
-  visionOS, never watchOS, and the watchOS 26 release notes say the Speech
-  framework is not in the watchOS SDK, so no app recognizes speech on the
-  wrist. The keyboard's dictation does, on the device, on Apple Watch Series
-  9 and later; the owner starts it from the keyboard, since WatchKit's
-  text-input controller only offers dictation as one option beside plain
-  text and emoji. JARVIS records nothing there: the Watch's `Info.plist`
-  carries neither `NSMicrophoneUsageDescription` nor
+  **It is the system dictation, the only voice input watchOS offers.** The
+  watchOS SDK has no Speech module to import: a Watch target that tries fails
+  to resolve it. Apple lists `SFSpeechRecognizer`, and the newer
+  `SpeechAnalyzer`, for every platform but watchOS, and the watchOS 26
+  release notes say the Speech framework is not in the watchOS SDK, so no app
+  recognizes speech on the wrist. The keyboard's dictation does, on the
+  device, on Apple Watch Series 9 and later; the owner starts it from the
+  keyboard, since WatchKit's text-input controller only offers dictation as
+  one option beside plain text and emoji. JARVIS records nothing there: the
+  Watch's `Info.plist` carries neither `NSMicrophoneUsageDescription` nor
   `NSSpeechRecognitionUsageDescription`, and only text crosses to the iPhone.
   A recorder that sends audio to the iPhone to transcribe was considered and
   is not the design: it would make audio leave the Watch.
