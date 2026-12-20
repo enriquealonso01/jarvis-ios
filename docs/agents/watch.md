@@ -71,8 +71,9 @@ banners over the open app (`PushAppDelegate` refreshes the store, then the
 snapshot).
 
 - **Snapshot.** `AllSessionsRequestWatcher` reads the whole host
-  (`session.active_list`, then `approval.pending` for each session it shows as
-  waiting), whether or not a chat has it open. The box is read alongside it
+  (`session.active_list`, then `approval.pending` for each session with a turn
+  in flight, whatever the host calls its state; one it calls idle is not
+  asked), whether or not a chat has it open. The box is read alongside it
   (`JarvisApprovalsStore.refresh(force: false)`: joins a read under way, skips
   one taken in the last 10 seconds), whether or not the Approvals page is
   open, and its approvals are merged in. `approval.pending` carries no time,

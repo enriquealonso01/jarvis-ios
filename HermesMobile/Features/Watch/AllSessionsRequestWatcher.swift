@@ -2,9 +2,9 @@ import Foundation
 
 /// The approvals waiting in every live session of the JARVIS host, for the Watch. A chat hears
 /// only its own session's requests over the gateway; this reads the whole host
-/// (`session.active_list`, then `approval.pending` for each session the host shows as waiting),
-/// whether or not a chat has it open. Only approvals are read: a question or a password prompt
-/// needs text, which the Watch leaves to the phone.
+/// (`session.active_list`, then `approval.pending` for each session with a turn in flight,
+/// whatever the host calls its state), whether or not a chat has it open. Only approvals are
+/// read: a question or a password prompt needs text, which the Watch leaves to the phone.
 @MainActor
 final class AllSessionsRequestWatcher {
     /// The last read, in the Watch's shape. `approval.pending` carries no time, so each request
@@ -27,8 +27,11 @@ final class AllSessionsRequestWatcher {
         var next: [WatchRequest] = []
         var seen: Set<String> = []
         for item in live["sessions"].list ?? [] {
+            // As the phone's list does: every row with a turn in flight is asked, whatever the
+            // host calls its state, since only some of them say "waiting". One it calls idle
+            // has none, and is not.
             guard let sessionID = item["id"].text, !sessionID.isEmpty,
-                  item["status"].text == "waiting" else { continue }
+                  item["status"].text != "idle" else { continue }
             let pending: BotJSON
             do { pending = try await client.call(.approvalPending(sessionID: sessionID)) } catch { continue }
             let sessionTitle = item["title"].text ?? sessionID
