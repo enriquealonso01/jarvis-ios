@@ -665,6 +665,11 @@
 		D1A7000000000000000002 /* WatchRequestsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000006 /* WatchRequestsStore.swift */; };
 		D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */; };
 		D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000008 /* PhoneWatchLink.swift */; };
+		DEC000000000000000000002 /* WatchWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000001 /* WatchWireTests.swift */; };
+		DEC000000000000000000004 /* WatchRequestsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000003 /* WatchRequestsStoreTests.swift */; };
+		DEC000000000000000000006 /* AllSessionsRequestWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */; };
+		DEC000000000000000000008 /* CallManagerWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000007 /* CallManagerWatchTests.swift */; };
+		DEC00000000000000000000A /* PhoneWatchLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000009 /* PhoneWatchLinkTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1366,6 +1371,11 @@
 		D1A7000000000000000006 /* WatchRequestsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStore.swift; sourceTree = "<group>"; };
 		D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcher.swift; sourceTree = "<group>"; };
 		D1A7000000000000000008 /* PhoneWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLink.swift; sourceTree = "<group>"; };
+		DEC000000000000000000001 /* WatchWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWireTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000003 /* WatchRequestsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStoreTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcherTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000007 /* CallManagerWatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallManagerWatchTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000009 /* PhoneWatchLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLinkTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1484,6 +1494,11 @@
 				765A674EA499DE6CB769E121 /* VoiceMicTouchHostTests.swift */,
 				1A0000000000000000000F08 /* QuickVoiceTests.swift */,
 				1A0000000000000000000F09 /* AppIntentCallJarvisTests.swift */,
+				DEC000000000000000000001 /* WatchWireTests.swift */,
+				DEC000000000000000000003 /* WatchRequestsStoreTests.swift */,
+				DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */,
+				DEC000000000000000000007 /* CallManagerWatchTests.swift */,
+				DEC000000000000000000009 /* PhoneWatchLinkTests.swift */,
 				9CE647B698F8280BCC342068 /* JarvisClientLogTests.swift */,
 				D288D5E859CDB14194854AD9 /* JarvisWidgetTests.swift */,
 				5883B5E758A7612AB74148ED /* JarvisFilesTests.swift */,
@@ -3041,6 +3056,11 @@
 				E324E8E9145815A6AE7CFF45 /* VoiceMicTouchHostTests.swift in Sources */,
 				1A0000000000000000000E09 /* QuickVoiceTests.swift in Sources */,
 				1A0000000000000000000E0A /* AppIntentCallJarvisTests.swift in Sources */,
+				DEC000000000000000000002 /* WatchWireTests.swift in Sources */,
+				DEC000000000000000000004 /* WatchRequestsStoreTests.swift in Sources */,
+				DEC000000000000000000006 /* AllSessionsRequestWatcherTests.swift in Sources */,
+				DEC000000000000000000008 /* CallManagerWatchTests.swift in Sources */,
+				DEC00000000000000000000A /* PhoneWatchLinkTests.swift in Sources */,
 				9E49A0E315D54C92FBAB395E /* JarvisClientLogTests.swift in Sources */,
 				BC887AA37FC423650C10BA6C /* JarvisWidgetTests.swift in Sources */,
 				C80F1E6C44BFF736CDC8FFCD /* JarvisFilesTests.swift in Sources */,

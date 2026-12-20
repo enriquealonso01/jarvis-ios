@@ -1,0 +1,156 @@
+import XCTest
+@testable import HermesMobile
+
+/// What the iPhone and the Apple Watch say to each other over WatchConnectivity (`WatchWire`).
+/// The two apps ship separately, so each message's keys are a contract: a Watch on an older
+/// phone, or the reverse, must still read what the other wrote and drop what it does not know.
+/// Foundation only, so the pure parts the Watch rings and keeps notes by are covered here too.
+final class WatchWireTests: XCTestCase {
+
+    private static let date = Date(timeIntervalSince1970: 1_794_500_000)
+    private let session = WatchSession(id: "tip", profile: "default", title: "Plan", preview: "ship it")
+    private let live = WatchCallState(callID: "c-1", state: "active · speaking", muted: true, transcript: "Hello, sir.")
+    private let request = WatchRequest(
+        id: WatchRequestID.runtime(sessionID: "s-7", requestID: "r-1"), kind: .command, title: "rm -rf build",
+        detail: "Deletes the build folder", subject: "terminal", session: "Research",
+        choices: [.init(id: "once", label: "Allow once"), .init(id: "deny", label: "Deny")],
+        footer: nil, createdAt: Self.date, deadline: nil)
+
+    private var messages: [WatchMessage] {
+        [.hello(watchToken: "ab12"), .hello(watchToken: nil), .fetch,
+         .voiceNote(WatchVoiceNote(id: "n-1", transcript: "ship it", session: session, createdAt: Self.date)),
+         .answer(requestID: "box:A-1", choiceID: "approve"),
+         .call(.answer(callID: "c-1")), .call(.end(callID: "c-1")), .call(.mute(callID: "c-1", muted: true)),
+         .snapshot(WatchSnapshot(signedIn: false, sessions: [session], requests: [request], call: live)),
+         .voiceNoteResult(id: "n-1", outcome: .sent), .voiceNoteResult(id: "n-1", outcome: .failed("No chat")),
+         .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .sent),
+         .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .failed("Refused")),
+         .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .resolvedElsewhere),
+         .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .uncertain("No verdict")),
+         .callState(.idle), .callState(live)]
+    }
+
+    func testEveryMessageSurvivesTheTripThroughWatchConnectivity() {
+        for message in messages {
+            XCTAssertEqual(WatchMessage(dictionary: message.dictionary), message, "\(message)")
+        }
+    }
+
+    func testTheKeysAreWhatTheOtherAppReads() throws {
+        func object(_ message: WatchMessage) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: Any])
+        }
+        let answer = try object(.answer(requestID: "box:A-1", choiceID: "approve"))
+        XCTAssertEqual(answer["type"] as? String, "answer")
+        XCTAssertEqual(answer["requestID"] as? String, "box:A-1")
+        XCTAssertEqual(answer["choiceID"] as? String, "approve")
+
+        let mute = try object(.call(.mute(callID: "c-1", muted: true)))
+        XCTAssertEqual(mute["type"] as? String, "call")
+        let event = try XCTUnwrap(mute["call"] as? [String: Any])
+        XCTAssertEqual(event["event"] as? String, "mute")
+        XCTAssertEqual(event["muted"] as? Bool, true)
+
+        let hello = try object(.hello(watchToken: nil))
+        XCTAssertEqual(hello["type"] as? String, "hello")
+        XCTAssertNil(hello["watchToken"], "A Watch with no token yet sends no key; the phone reads it as optional")
+
+        let verdict = try object(.answerResult(requestID: "run:s-7:r-1", choiceID: "once", outcome: .failed("Nope")))
+        XCTAssertEqual((verdict["answerOutcome"] as? [String: Any])?["outcome"] as? String, "failed")
+        XCTAssertEqual((verdict["answerOutcome"] as? [String: Any])?["reason"] as? String, "Nope")
+
+        let note = WatchMessage.voiceNote(WatchVoiceNote(id: "n-1", transcript: "ship it", session: session,
+                                                        createdAt: Self.date)).dictionary
+        XCTAssertEqual((note["voiceNote"] as? [String: Any])?["createdAt"] as? Double,
+                       Self.date.timeIntervalSince1970, "A date is a number, as the other app's decoder reads it")
+    }
+
+    func testAMessageThisBuildDoesNotKnowIsDroppedNotFatal() {
+        XCTAssertNil(WatchMessage(dictionary: ["type": "teleport"]))
+        XCTAssertNil(WatchMessage(dictionary: ["type": 7]))
+        XCTAssertNil(WatchMessage(dictionary: ["nope": 1]))
+    }
+
+    func testARequestFromAnOlderPhoneReadsWithoutItsNewerFields() throws {
+        let json = #"{"id":"run:s-7:r-1","title":"rm -rf build","choices":[{"id":"deny","label":"Deny"}]}"#
+        let request = try JSONDecoder().decode(WatchRequest.self, from: Data(json.utf8))
+        XCTAssertEqual(request.kind, .command)
+        XCTAssertEqual(request.detail, "")
+        XCTAssertNil(request.footer)
+    }
+
+    // MARK: Requests and calls by their ids
+
+    func testARequestIDNamesItsBoxApprovalOrItsSession() {
+        XCTAssertEqual(WatchRequestID.box("A-1"), "box:A-1")
+        XCTAssertEqual(WatchRequestID.runtime(sessionID: "s-7", requestID: "r-1"), "run:s-7:r-1")
+        XCTAssertEqual(WatchRequestID.boxID("box:A-1"), "A-1")
+        XCTAssertNil(WatchRequestID.boxID("run:s-7:r-1"))
+        XCTAssertEqual(WatchRequestID.runtime("run:s-7:r-1")?.sessionID, "s-7")
+        XCTAssertEqual(WatchRequestID.runtime("run:s-7:r-1")?.requestID, "r-1")
+        XCTAssertNil(WatchRequestID.runtime("run:s-7:"), "No request to address: nothing is guessed")
+        XCTAssertNil(WatchRequestID.runtime("box:A-1"))
+    }
+
+    func testTheEndedPushIsReadFromTheBridgePayload() {
+        func push(_ jarvis: [String: Any]) -> [AnyHashable: Any] {
+            ["aps": ["content-available": 1] as [String: Any], "jarvis": jarvis]
+        }
+        XCTAssertEqual(WatchCallPush.endedCallID(push(["kind": "call", "event": "ended", "call_id": "c-9"])), "c-9")
+        XCTAssertNil(WatchCallPush.endedCallID(push(["kind": "call", "event": "ended", "call_id": ""])))
+        XCTAssertNil(WatchCallPush.endedCallID(push(["kind": "request", "id": "box:A-1"])), "Only the call's end is the Watch's to read")
+    }
+
+    func testAMirrorSaysWhetherTheCallIsUpOrOver() {
+        func state(_ id: String?, _ state: String) -> WatchCallState {
+            WatchCallState(callID: id, state: state, muted: false, transcript: nil)
+        }
+        XCTAssertFalse(state("c-1", "ringing").isUp)
+        XCTAssertTrue(state("c-1", "connecting").isUp)
+        XCTAssertTrue(state("c-1", "active · speaking").isUp)
+        XCTAssertFalse(state(nil, "active").isUp, "A call the phone placed itself is no Watch's to mirror")
+        XCTAssertTrue(state("c-1", "idle").isEnded, "Named, so a Watch still ringing that call knows it is over")
+        XCTAssertTrue(state("c-1", "failed: gateway down").isEnded)
+        XCTAssertTrue(WatchCallState.idle.isEnded)
+        XCTAssertFalse(state("c-1", "ringing").isEnded)
+    }
+
+    func testARedeliveredPushRingsOnce() {
+        var redelivery = WatchCallRedelivery()
+        let now = Date(timeIntervalSince1970: 1_794_500_000)
+        XCTAssertEqual(redelivery.verdict(for: "c-1", ringingCallID: nil, now: now), .ring)
+        XCTAssertEqual(redelivery.verdict(for: "c-1", ringingCallID: "c-1", now: now), .reportDuplicate,
+                       "The same call again while it rings is reported under the ringing call, not stacked")
+        XCTAssertEqual(redelivery.verdict(for: "c-2", ringingCallID: "c-1", now: now), .reportEnded,
+                       "One call at a time")
+        redelivery.rememberEnded("c-1", now: now)
+        XCTAssertEqual(redelivery.verdict(for: "c-1", ringingCallID: nil, now: now), .reportEnded,
+                       "A call that just ended does not ring again")
+        XCTAssertEqual(redelivery.verdict(for: "c-1", ringingCallID: nil, now: now.addingTimeInterval(WatchCallRedelivery.window + 1)),
+                       .ring, "Only within the window")
+    }
+
+    // MARK: The outbox
+
+    private func note(_ id: String) -> WatchVoiceNote {
+        WatchVoiceNote(id: id, transcript: id, session: session, createdAt: Self.date)
+    }
+
+    func testTheOutboxKeepsNotesOldestFirstAndRefusesWhenFull() {
+        var outbox = WatchVoiceNoteOutbox()
+        for index in 0..<WatchVoiceNoteOutbox.limit { XCTAssertTrue(outbox.enqueue(note("n\(index)"))) }
+        XCTAssertFalse(outbox.enqueue(note("late")), "A full outbox says so, rather than dropping a note it said was kept")
+        XCTAssertEqual(outbox.notes.map(\.id), (0..<WatchVoiceNoteOutbox.limit).map { "n\($0)" })
+        XCTAssertTrue(outbox.enqueue(note("n3")), "A note sent again replaces the one it repeats")
+        XCTAssertEqual(outbox.notes.filter { $0.id == "n3" }.count, 1)
+    }
+
+    func testTheOutboxSurvivesALaunch() {
+        var outbox = WatchVoiceNoteOutbox()
+        outbox.enqueue(note("n1"))
+        outbox.enqueue(note("n2"))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        outbox.save(to: url)
+        XCTAssertEqual(WatchVoiceNoteOutbox.load(from: url), outbox)
+    }
+}
