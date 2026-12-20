@@ -10,7 +10,7 @@ protocol WatchLinkSession: AnyObject {
     /// Takes `delegate`, then activates.
     func activate(delegate: WCSessionDelegate)
     /// `message` reaches the Watch now, or the completion says why it did not.
-    func send(_ message: [String: Any], completion: ((any Error)?) -> Void)
+    func send(_ message: [String: Any], completion: @escaping ((any Error)?) -> Void)
     /// Delivered when the Watch is next in reach, in order; nothing replaces it.
     func queue(_ message: [String: Any])
     /// The last state of its kind: a later one replaces it while both wait.
@@ -23,13 +23,13 @@ extension WCSession: WatchLinkSession {
         activate()
     }
 
-    func send(_ message: [String: Any], completion: ((any Error)?) -> Void) {
+    func send(_ message: [String: Any], completion: @escaping ((any Error)?) -> Void) {
         sendMessage(message, replyHandler: nil, errorHandler: completion)
     }
 
     func queue(_ message: [String: Any]) { transferUserInfo(message) }
 
-    func keepLatest(_ message: [String: Any]) { updateUserInfo(message) }
+    func keepLatest(_ message: [String: Any]) { updateApplicationContext(message) }
 }
 
 /// The phone's half of the Watch link. The phone is the relay: it holds the JARVIS sign-in and
@@ -261,14 +261,12 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             // this request; a missing, non-integer or negative count is no verdict at all.
             guard let resolved = reply["resolved"].integer, resolved >= 0 else { return outcome(.uncertain, id: requestID) }
             return outcome(resolved > 0 ? .answered : .alreadyResolved, id: requestID)
-        } catch BotFailure.transport {
-            // The answer may have reached the host before the socket went: never "failed".
-            JarvisClientLog.record("watch", "approval answer lost: \(HermesConnectionLog.reason(error))")
-            return outcome(.uncertain, id: requestID)
-        } catch let failure as BotFailure {
-            JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(failure))")
-            return .failed(failure.errorDescription ?? "")
         } catch {
+            // The answer may have reached the host before the socket went: never "failed".
+            if let failure = error as? BotFailure, failure != .transport {
+                JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(failure))")
+                return .failed(failure.errorDescription ?? "")
+            }
             JarvisClientLog.record("watch", "approval answer lost: \(HermesConnectionLog.reason(error))")
             return outcome(.uncertain, id: requestID)
         }

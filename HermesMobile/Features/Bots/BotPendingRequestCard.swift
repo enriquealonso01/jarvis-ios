@@ -104,6 +104,18 @@ struct BotPendingRequestCard: View {
     }
 }
 
+extension BotPendingRequestCard {
+    /// The phone's words for a choice. The Watch's list sends the same words with each request.
+    static func title(for choice: BotApprovalRequest.Choice) -> String {
+        switch choice {
+        case .once: return String(localized: "Allow once")
+        case .session: return String(localized: "Allow session")
+        case .always: return String(localized: "Always allow")
+        case .deny: return String(localized: "Deny")
+        }
+    }
+}
+
 /// A command approval. Only the choices the host actually offered are shown:
 /// a smart-denied or permanent-allow-blocked request legitimately has fewer.
 /// The scope line under the command says what Allow session and Always allow
@@ -149,7 +161,7 @@ private struct BotApprovalRequestBody: View {
                         Button(role: choice == .deny ? .destructive : nil) {
                             onApprove(choice)
                         } label: {
-                            Label(Self.title(for: choice), systemImage: Self.symbol(for: choice))
+                            Label(BotPendingRequestCard.title(for: choice), systemImage: Self.symbol(for: choice))
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.chatDecision(Self.emphasis(for: choice)))
@@ -165,16 +177,6 @@ private struct BotApprovalRequestBody: View {
     private var rows: [[BotApprovalRequest.Choice]] {
         stride(from: 0, to: approval.choices.count, by: 2).map {
             Array(approval.choices[$0..<min($0 + 2, approval.choices.count)])
-        }
-    }
-
-    /// The phone's words for a choice. The Watch's list sends the same words with each request.
-    static func title(for choice: BotApprovalRequest.Choice) -> String {
-        switch choice {
-        case .once: return String(localized: "Allow once")
-        case .session: return String(localized: "Allow session")
-        case .always: return String(localized: "Always allow")
-        case .deny: return String(localized: "Deny")
         }
     }
 
