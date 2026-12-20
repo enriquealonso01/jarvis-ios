@@ -38,6 +38,14 @@ private final class WatchOnTheLine: WatchLinkSession {
             return nil
         }
     }
+
+    /// The snapshots it was sent, queued or left for the Watch.
+    var snapshots: [WatchSnapshot] {
+        (sent + queued + latest).compactMap { WatchMessage(dictionary: $0) }.compactMap {
+            if case .snapshot(let snapshot) = $0 { return snapshot }
+            return nil
+        }
+    }
 }
 
 /// `/bridge/approvals` in a test, as `JarvisApprovalsTests` stands in for it.
@@ -286,9 +294,10 @@ final class PhoneWatchLinkTests: XCTestCase {
         XCTAssertTrue(watch.activated, "The relay is ready for a Watch all the same")
         XCTAssertFalse(link.isReading, "A phone without a Watch reads nothing on a cadence")
 
-        // What a ring or an approval push asks for: nothing is read for a Watch that is not there.
+        // What a ring or an approval push asks for. Starting the relay mirrors the call; what
+        // must not go out is a snapshot, since none is read for a Watch that is not there.
         await link.refresh(force: true)
-        XCTAssertEqual(watch.sent.count + watch.latest.count, 0)
+        XCTAssertTrue(watch.snapshots.isEmpty, "A ring or an approval push reads nothing for a Watch that is not there")
 
         // The Watch's first message says it exists: the reads begin from there.
         _ = await link.handle(.fetch)
