@@ -24,6 +24,8 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
             // VoIP registration (CallManager reports every push to CallKit).
             JarvisCallMediaFlag.loadAtLaunch()
             CallManager.shared.registerVoIP()
+            // The Apple Watch's relay: reads, voice notes, answers and call steering.
+            PhoneWatchLink.shared.start()
         }
         return true
     }

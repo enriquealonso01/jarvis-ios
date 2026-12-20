@@ -661,6 +661,10 @@
 		7AB1C0DED0E6F3A59E5253FD /* TextMessageOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB1C0DE82EFED9F383137B6 /* TextMessageOutbox.swift */; };
 		501BF16DB5545BEECED36868 /* VoiceMicTouchHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8069AE6B4999D54C0F3CF55D /* VoiceMicTouchHost.swift */; };
 		E324E8E9145815A6AE7CFF45 /* VoiceMicTouchHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765A674EA499DE6CB769E121 /* VoiceMicTouchHostTests.swift */; };
+		D1A7000000000000000001 /* WatchWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000005 /* WatchWire.swift */; };
+		D1A7000000000000000002 /* WatchRequestsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000006 /* WatchRequestsStore.swift */; };
+		D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */; };
+		D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000008 /* PhoneWatchLink.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1358,6 +1362,10 @@
 		7AB1C0DE82EFED9F383137B6 /* TextMessageOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextMessageOutbox.swift; sourceTree = "<group>"; };
 		8069AE6B4999D54C0F3CF55D /* VoiceMicTouchHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMicTouchHost.swift; sourceTree = "<group>"; };
 		765A674EA499DE6CB769E121 /* VoiceMicTouchHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMicTouchHostTests.swift; sourceTree = "<group>"; };
+		D1A7000000000000000005 /* WatchWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWire.swift; sourceTree = "<group>"; };
+		D1A7000000000000000006 /* WatchRequestsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStore.swift; sourceTree = "<group>"; };
+		D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcher.swift; sourceTree = "<group>"; };
+		D1A7000000000000000008 /* PhoneWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLink.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1806,6 +1814,7 @@
 				2EE6D050A0B72E36A5F57D59 /* RichBlocks */,
 				30610250CB879B8661165BFB /* CommandCenter */,
 				181590712BA0EA34CC8731A2 /* Approvals */,
+				D1A7000000000000000009 /* Watch */,
 				4752BA7FE4609D944A42DA54 /* Documents */,
 				760C4365BFA3BC653889E180 /* Calls */,
 				B48200000000000000000001 /* BotProfileAppearance.swift */,
@@ -2373,6 +2382,17 @@
 			path = Diagnostics;
 			sourceTree = "<group>";
 		};
+		D1A7000000000000000009 /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				D1A7000000000000000005 /* WatchWire.swift */,
+				D1A7000000000000000006 /* WatchRequestsStore.swift */,
+				D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */,
+				D1A7000000000000000008 /* PhoneWatchLink.swift */,
+			);
+			path = Watch;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -2616,6 +2636,10 @@
 				C0E6380A4FB76BD5F043A1AE /* JarvisApprovals.swift in Sources */,
 				AE4A7080FFDBF9F4263CC246 /* JarvisApprovalSigner.swift in Sources */,
 				964E854E4CAFA0C7F82212FA /* JarvisApprovalsStore.swift in Sources */,
+				D1A7000000000000000001 /* WatchWire.swift in Sources */,
+				D1A7000000000000000002 /* WatchRequestsStore.swift in Sources */,
+				D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */,
+				D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */,
 				32CA4E46391C2E69D2A69331 /* JarvisApprovalsView.swift in Sources */,
 				FEDCF4F9529FC3E49C78F5A4 /* JarvisApprovalCard.swift in Sources */,
 				A12F1EC764CDF3FDAE543ECF /* ChatPDFExport.swift in Sources */,

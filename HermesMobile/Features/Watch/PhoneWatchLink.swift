@@ -1,0 +1,345 @@
+import Combine
+import Foundation
+import UIKit
+import WatchConnectivity
+
+/// The slice of `WCSession` the link uses, so a test can stand in for the Watch.
+@MainActor
+protocol WatchLinkSession: AnyObject {
+    var isReachable: Bool { get }
+    /// Takes `delegate`, then activates.
+    func activate(delegate: WCSessionDelegate)
+    /// `message` reaches the Watch now, or the completion says why it did not.
+    func send(_ message: [String: Any], completion: ((any Error)?) -> Void)
+    /// Delivered when the Watch is next in reach, in order; nothing replaces it.
+    func queue(_ message: [String: Any])
+    /// The last state of its kind: a later one replaces it while both wait.
+    func keepLatest(_ message: [String: Any])
+}
+
+extension WCSession: WatchLinkSession {
+    func activate(delegate: WCSessionDelegate) {
+        self.delegate = delegate
+        activate()
+    }
+
+    func send(_ message: [String: Any], completion: ((any Error)?) -> Void) {
+        sendMessage(message, replyHandler: nil, errorHandler: completion)
+    }
+
+    func queue(_ message: [String: Any]) { transferUserInfo(message) }
+
+    func keepLatest(_ message: [String: Any]) { updateUserInfo(message) }
+}
+
+/// The phone's half of the Watch link. The phone is the relay: it holds the JARVIS sign-in and
+/// the signing key, so it reads for the Watch, submits its voice notes, answers its requests and
+/// steers its call, and sends back what the server said. Started from `PushAppDelegate`.
+///
+/// While the app is in the foreground it reads the Watch's snapshot on a cadence and sends what
+/// changed. The socket closes in the background (#902), so then the Watch's own `hello` and
+/// `fetch` wake the app for one read; a Watch in reach gets each result back at once.
+@MainActor
+final class PhoneWatchLink: NSObject, WCSessionDelegate {
+    static let shared = PhoneWatchLink(link: WCSession.isSupported() ? WCSession.default : nil)
+
+    /// How often the app reads the Watch's snapshot while it is in the foreground.
+    static let pollInterval: Duration = .seconds(15)
+    /// The Watch's list holds at most this many chats, the most recently used.
+    static let sessionLimit = 40
+
+    private let link: (any WatchLinkSession)?
+    private let makeClient: () -> (any BotTransport)?
+    private let approvals: JarvisApprovalsStore
+    private let calls: CallManager
+    private let watcher = AllSessionsRequestWatcher()
+    private var loop: Task<Void, Never>?
+    private var callObservation: AnyCancellable?
+    /// What the Watch last heard, so an unchanged snapshot is not sent again.
+    private var sentSnapshot: WatchSnapshot?
+
+    init(link: (any WatchLinkSession)? = nil,
+         makeClient: @escaping () -> (any BotTransport)? = PhoneWatchLink.liveClient,
+         approvals: JarvisApprovalsStore = .shared, calls: CallManager = .shared) {
+        self.link = link
+        self.makeClient = makeClient
+        self.approvals = approvals
+        self.calls = calls
+        super.init()
+    }
+
+    /// The saved JARVIS sign-in's client; nil when the phone is not signed in.
+    static func liveClient() -> (any BotTransport)? {
+        guard let saved = try? BotConnectionStore().load(server: JarvisServer.address) else { return nil }
+        return BotClient(http: HermesConnections.shared.connection(for: saved, server: JarvisServer.address))
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        guard loop == nil else { return }
+        link?.activate(delegate: self)
+        observeCalls()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if UIApplication.shared.applicationState != .background { await self.refresh() }
+                try? await Task.sleep(for: Self.pollInterval)
+            }
+        }
+    }
+
+    /// Reads the Watch's snapshot and sends it when it changed since the Watch last heard one.
+    func refresh(force: Bool = false) async {
+        let snapshot = await makeSnapshot()
+        let changed = snapshot != sentSnapshot
+        sentSnapshot = snapshot
+        if force || changed { push(.snapshot(snapshot)) }
+    }
+
+    /// One read for a Watch that asked: its reply is the snapshot, so nothing is pushed too.
+    private func read() async -> WatchSnapshot {
+        let snapshot = await makeSnapshot()
+        sentSnapshot = snapshot
+        return snapshot
+    }
+
+    private func reachabilityChanged() {
+        guard link?.isReachable == true else { return }
+        Task { await refresh(force: true) }
+    }
+
+    // MARK: What the Watch shows
+
+    /// Everything the Watch's screens hold, as the phone reads it now. A host that cannot be
+    /// asked leaves the snapshot short, never "signed out": that is about the phone.
+    func makeSnapshot() async -> WatchSnapshot {
+        var snapshot = WatchSnapshot(signedIn: true, call: calls.watchCallState)
+        if let client = makeClient() {
+            defer { client.close() }
+            do {
+                try await client.connect()
+                snapshot.sessions = await sessions(via: client)
+                await watcher.read(via: client)
+            } catch {
+                JarvisClientLog.record("watch", "read failed: \(HermesConnectionLog.reason(error))")
+            }
+        } else {
+            snapshot.signedIn = false
+        }
+        snapshot.requests = WatchRequestsStore.newestFirst(approvals.pending.map(Self.boxRequest) + watcher.requests)
+        return snapshot
+    }
+
+    /// The chats a voice note can go to: every Profile's first page, the most recently used
+    /// first. Hidden chats (a bot's Bot Chat, a group room) stay off the list, as on the phone.
+    private func sessions(via client: any BotTransport) async -> [WatchSession] {
+        let roster = (try? await client.call(.profilesList(includeSessions: false)))?["profiles"].list ?? []
+        var rows: [(session: WatchSession, lastActive: Double)] = []
+        for profile in roster {
+            guard let name = profile["id"].text, !name.isEmpty,
+                  let page = try? await client.sessionPage(profile: name, offset: 0, archived: false) else { continue }
+            for row in page.rows where row.hidden != true && !row.isRoomSession {
+                let title = JarvisApprovals.firstText(row.title) ?? String(localized: "Untitled Session")
+                rows.append((WatchSession(id: row.id, profile: name, title: title, preview: row.preview ?? ""),
+                             row.lastActive ?? 0))
+            }
+        }
+        return rows.sorted { $0.lastActive > $1.lastActive }.prefix(Self.sessionLimit).map(\.session)
+    }
+
+    /// A JARVIS box approval in the Watch's shape: the card's title and evidence, its buttons'
+    /// words, and the line that says when a required box needs text the Watch cannot give.
+    static func boxRequest(_ item: JarvisApproval) -> WatchRequest {
+        let isAction = item.kind == .action
+        let needsText = isAction && (item.input?.required ?? true)
+        let choices: [WatchRequest.Choice] = isAction
+            ? [.init(id: "deny", label: String(localized: "Dismiss")), .init(id: "approve", label: String(localized: "Submit"))]
+            : [.init(id: "deny", label: String(localized: "Deny")), .init(id: "approve", label: String(localized: "Approve"))]
+        return WatchRequest(
+            id: WatchRequestID.box(item.id),
+            kind: isAction ? .action : .approval,
+            title: item.title,
+            detail: item.evidence ?? "",
+            subject: JarvisApprovalCard.signedLine(type: item.type, subject: item.subject),
+            session: item.heading,
+            choices: needsText ? Array(choices.prefix(1)) : choices,
+            footer: needsText ? String(localized: "This action needs your text. Answer it on iPhone.") : nil,
+            createdAt: item.createdAt,
+            deadline: item.deadline)
+    }
+
+    // MARK: What the Watch asks
+
+    /// Does what `message` asks and returns the reply, or nil when there is none.
+    func handle(_ message: WatchMessage) async -> WatchMessage? {
+        switch message {
+        case .hello(let watchToken):
+            if let watchToken, !watchToken.isEmpty { calls.registerWatchToken(watchToken) }
+            return .snapshot(await read())
+        case .fetch:
+            return .snapshot(await read())
+        case .voiceNote(let note):
+            return .voiceNoteResult(id: note.id, outcome: await submitVoiceNote(note))
+        case .answer(let requestID, let choiceID):
+            return .answerResult(requestID: requestID, choiceID: choiceID,
+                                 outcome: await answer(requestID: requestID, choiceID: choiceID))
+        case .call(let event):
+            switch event {
+            case .answer(let callID): calls.answerFromWatch(callID: callID)
+            case .end(let callID): calls.endFromWatch(callID: callID)
+            case .mute(let callID, let muted): calls.setMutedFromWatch(callID: callID, muted: muted)
+            }
+            return .callState(calls.watchCallState)
+        case .snapshot, .voiceNoteResult, .answerResult, .callState:
+            // The phone's own words, echoed back.
+            return nil
+        }
+    }
+
+    /// Submits the Watch's transcript to its chat as the user's own message, the way Quick Voice
+    /// sends a note, minus creating a chat: `session.resume`, then `prompt.submit`.
+    func submitVoiceNote(_ note: WatchVoiceNote) async -> WatchSendOutcome {
+        guard let client = makeClient() else { return .failed(String(localized: "JARVIS is not signed in.")) }
+        defer { client.close() }
+        do {
+            try await client.connect()
+        } catch {
+            JarvisClientLog.record("quickVoice", "connect failed: \(HermesConnectionLog.reason(error))")
+            return .failed(String(localized: "JARVIS could not be reached."))
+        }
+        do {
+            let resumed = try await client.call(.sessionResume(profile: note.session.profile, sessionID: note.session.id,
+                                                               omitMessages: true))
+            guard let runtime = resumed["session_id"].text, !runtime.isEmpty else {
+                JarvisClientLog.record("quickVoice", "session.resume answered without its runtime id")
+                return .failed(String(localized: "The chat could not be opened."))
+            }
+            let submitted = try await client.call(.promptSubmit(sessionID: runtime,
+                                                                text: VoiceNoteText.message(transcript: note.transcript)))
+            guard submitted["status"].text != "rejected" else {
+                JarvisClientLog.record("quickVoice", "prompt.submit rejected")
+                return .failed(String(localized: "The note could not be sent."))
+            }
+            return .sent
+        } catch {
+            JarvisClientLog.record("quickVoice", "prompt.submit failed: \(HermesConnectionLog.reason(error))")
+            return .failed(String(localized: "The note could not be sent."))
+        }
+    }
+
+    /// Sends the Watch's answer and reads the verdict. A box approval goes through the store,
+    /// which signs it on this phone; a runtime request goes to its session's `approval.respond`
+    /// without that chat being open. Nothing is reported as sent before the server said so.
+    func answer(requestID: String, choiceID: String) async -> WatchAnswerOutcome {
+        if let boxID = WatchRequestID.boxID(requestID) {
+            guard let decision = JarvisApprovals.Decision(rawValue: choiceID),
+                  let item = approvals.pending.first(where: { $0.id == boxID }) else { return .resolvedElsewhere }
+            await approvals.decide(item, decision)
+            // The bridge's own sentence for a refusal, before the card's words replace it.
+            if let refusal = approvals.refusal(for: boxID) { return .failed(refusal.errorDescription ?? "") }
+            if !approvals.pending.contains(where: { $0.id == boxID }) { return .sent }
+            return approvals.cardErrors[boxID].map { .failed($0.message) }
+                ?? outcome(.uncertain, id: requestID)
+        }
+        guard let target = WatchRequestID.runtime(requestID),
+              let choice = BotApprovalRequest.Choice(rawValue: choiceID) else { return .resolvedElsewhere }
+        guard let client = makeClient() else { return .failed(String(localized: "JARVIS is not signed in.")) }
+        defer { client.close() }
+        do {
+            try await client.connect()
+        } catch {
+            JarvisClientLog.record("watch", "connect failed: \(HermesConnectionLog.reason(error))")
+            return .failed(String(localized: "JARVIS could not be reached."))
+        }
+        do {
+            let reply = try await client.call(.approvalRespond(sessionID: target.sessionID, requestID: target.requestID,
+                                                              choice: choice))
+            // `resolved` counts what the host unblocked. Zero means the queue no longer held
+            // this request; a missing, non-integer or negative count is no verdict at all.
+            guard let resolved = reply["resolved"].integer, resolved >= 0 else { return outcome(.uncertain, id: requestID) }
+            return outcome(resolved > 0 ? .answered : .alreadyResolved, id: requestID)
+        } catch BotFailure.transport {
+            // The answer may have reached the host before the socket went: never "failed".
+            JarvisClientLog.record("watch", "approval answer lost: \(HermesConnectionLog.reason(error))")
+            return outcome(.uncertain, id: requestID)
+        } catch let failure as BotFailure {
+            JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(failure))")
+            return .failed(failure.errorDescription ?? "")
+        } catch {
+            JarvisClientLog.record("watch", "approval answer lost: \(HermesConnectionLog.reason(error))")
+            return outcome(.uncertain, id: requestID)
+        }
+    }
+
+    /// The phone's own sentences for a verdict, as the chat's card shows them.
+    private func outcome(_ verdict: BotRequestResolution.Outcome, id: String) -> WatchAnswerOutcome {
+        switch verdict {
+        case .answered: return .sent
+        case .alreadyResolved: return .resolvedElsewhere
+        case .uncertain:
+            return .uncertain(BotRequestResolution(requestID: id, outcome: .uncertain).message(.hermes))
+        }
+    }
+
+    // MARK: Calls
+
+    /// The phone's call as it changes, for the Watch's call screen. Only the three fields the
+    /// Watch mirrors are watched, so the audio level does not send anything.
+    private func observeCalls() {
+        callObservation = Publishers.CombineLatest3(calls.$callState, calls.$lastTranscript, calls.$isCallMuted)
+            .map { [calls] state, transcript, muted in
+                WatchCallState(callID: calls.watchCallID, state: state, muted: muted, transcript: transcript)
+            }
+            .removeDuplicates()
+            .sink { [weak self] state in MainActor.assumeIsolated { self?.push(.callState(state)) } }
+    }
+
+    // MARK: Sending
+
+    /// The latest state of its kind: at once when the Watch is in reach, else when it is.
+    private func push(_ message: WatchMessage) {
+        guard let link else { return }
+        let dictionary = message.dictionary
+        if link.isReachable { link.send(dictionary) { _ in } } else { link.keepLatest(dictionary) }
+    }
+
+    /// A result the Watch must get once its request arrives by a queue.
+    private func deliver(_ message: WatchMessage) {
+        guard let link else { return }
+        let dictionary = message.dictionary
+        if link.isReachable { link.send(dictionary) { _ in } } else { link.queue(dictionary) }
+    }
+}
+
+// MARK: - WCSessionDelegate
+
+extension PhoneWatchLink: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
+                             error: (any Error)?) {}
+
+    nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.reachabilityChanged() }
+    }
+
+    /// A message the Watch sent while the phone was in reach: answered through the reply.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                             replyHandler: @escaping ([String: Any]) -> Void) {
+        guard let parsed = WatchMessage(dictionary: message) else { replyHandler([:]); return }
+        nonisolated(unsafe) let reply = replyHandler
+        Task { @MainActor in reply(await self.handle(parsed)?.dictionary ?? [:]) }
+    }
+
+    /// What the Watch queued while the phone was out of reach: its reply is queued back.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let parsed = WatchMessage(dictionary: userInfo) else { return }
+        Task { @MainActor in
+            guard let answer = await self.handle(parsed) else { return }
+            self.deliver(answer)
+        }
+    }
+}

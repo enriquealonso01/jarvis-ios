@@ -35,6 +35,9 @@ final class JarvisApprovalsStore {
     private(set) var cardErrors: [String: CardError] = [:]
     /// A sentence for the top of the page: an answer the host says was already settled.
     var notice: String?
+    /// The bridge's refusal of the last answer that failed, before the card's own words replace
+    /// it. The Watch link shows the bridge's sentence (`refusal(for:)`).
+    @ObservationIgnored private(set) var lastRefusal: (id: String, refusal: JarvisApprovals.Refusal)?
     /// A tapped approval notification asks for the page; the home opens it and clears this.
     var wantsOpen = false
 
@@ -152,6 +155,7 @@ final class JarvisApprovalsStore {
         sending.insert(item.id)
         cardErrors[item.id] = nil
         notice = nil
+        lastRefusal = nil
         defer { sending.remove(item.id) }
         do {
             let exp = Int(now.timeIntervalSince1970) + JarvisApprovals.signatureLifetime
@@ -162,6 +166,7 @@ final class JarvisApprovalsStore {
             settle(item, as: updated)
             Task { await refresh() }
         } catch let refusal as JarvisApprovals.Refusal {
+            lastRefusal = (item.id, refusal)
             await handle(refusal, for: item)
         } catch {
             cardErrors[item.id] = CardError(message: error.localizedDescription, field: false)
@@ -197,6 +202,11 @@ final class JarvisApprovalsStore {
 
     func clearError(for id: String) {
         cardErrors[id] = nil
+    }
+
+    /// The bridge's refusal of the last answer to `id`, when that is the one that failed.
+    func refusal(for id: String) -> JarvisApprovals.Refusal? {
+        lastRefusal.flatMap { $0.id == id ? $0.refusal : nil }
     }
 
     // MARK: - Registration

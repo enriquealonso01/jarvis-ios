@@ -168,7 +168,8 @@ private struct BotApprovalRequestBody: View {
         }
     }
 
-    private static func title(for choice: BotApprovalRequest.Choice) -> String {
+    /// The phone's words for a choice. The Watch's list sends the same words with each request.
+    static func title(for choice: BotApprovalRequest.Choice) -> String {
         switch choice {
         case .once: return String(localized: "Allow once")
         case .session: return String(localized: "Allow session")
