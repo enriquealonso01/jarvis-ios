@@ -265,9 +265,11 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             return outcome(resolved > 0 ? .answered : .alreadyResolved, id: requestID)
         } catch BotFailure.rejected(let code) {
             // The host replied, so the answer did not take: the same words the chat's card shows.
-            JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(error))")
+            // A pattern `catch` binds no `error`: the refusal is named here instead.
+            let refusal = BotFailure.rejected(code)
+            JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(refusal))")
             return .failed([401, 403, -32601].contains(code)
-                ? BotFailure.rejected(code).localizedDescription
+                ? refusal.localizedDescription
                 : String(localized: "The server did not accept that response. The request is still waiting."))
         } catch {
             // The answer may have reached the host before the socket went: never "failed".
