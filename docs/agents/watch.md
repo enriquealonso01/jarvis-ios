@@ -71,7 +71,13 @@ snapshot).
   (`session.active_list`, then `approval.pending` for each session it shows as
   waiting), whether or not a chat has it open, and merges the box's approvals
   from `JarvisApprovalsStore`. `approval.pending` carries no time, so a request
-  is dated when it was first seen.
+  is dated when it was first seen. A request is keyed by its listed session's
+  `id`, the runtime id; the stored key is the separate `session_key` beside it
+  (`HermesRunSettlement.states` reads that one). At the pin (`ca678285`,
+  `HERMES_AGENT_TESTED_SHA`) `approval.pending` resolves `session_id` as a live
+  runtime only, so a stored key is a 4001, and `approval.respond` takes the same
+  id and falls back to durable identity on a 4001. A read resumes no chat:
+  resuming would attach this phone to each session it listed.
 - **Answer.** A box approval goes through `JarvisApprovalsStore.decide` and is
   signed on the phone; a runtime request goes through `approval.respond`. The
   Watch hears `sent` only when the server said so. A refusal (401, 403, a

@@ -25,13 +25,17 @@ final class AllSessionsRequestWatcherTests: XCTestCase {
         "tool_name": .string("terminal"), "choices": .array([.string("once"), .string("session"), .string("deny")]),
     ]
 
-    /// A host with a command approval waiting in `s-7` ("Research"), a chat nobody has open;
-    /// `s-8` is working and asks nothing.
+    /// A host with a command approval waiting in the live session `s-7` ("Research"), a chat
+    /// nobody has open; `s-8` is working and asks nothing. As the host lists a live session, `id`
+    /// is its runtime id and `session_key` its stored key, two different values: the approvals
+    /// are asked by the first, the only id `approval.pending` takes.
     private func host() -> BotSocketHost {
         let host = BotSocketHost()
         host.always("session.active_list", .init(result: .object(["sessions": .array([
-            .object(["id": .string("s-7"), "title": .string("Research"), "status": .string("waiting")]),
-            .object(["id": .string("s-8"), "title": .string("Errands"), "status": .string("working")]),
+            .object(["id": .string("s-7"), "session_key": .string("20261112_160419_ce1fd0"),
+                     "title": .string("Research"), "status": .string("waiting")]),
+            .object(["id": .string("s-8"), "session_key": .string("20261112_160419_beef01"),
+                     "title": .string("Errands"), "status": .string("working")]),
         ])])))
         host.always("approval.pending", pending([Self.command]))
         return host
@@ -61,7 +65,8 @@ final class AllSessionsRequestWatcherTests: XCTestCase {
                         BotPendingRequestCard.title(for: .deny)], "Under the words the phone's card uses")
 
         let asked = host.requests.filter { $0["method"].text == "approval.pending" }
-        XCTAssertEqual(asked.map { $0["params"]["session_id"].text }, ["s-7"], "Only a session the host shows as waiting is asked")
+        XCTAssertEqual(asked.map { $0["params"]["session_id"].text }, ["s-7"],
+                       "Only a session the host shows as waiting is asked, by its runtime id: the stored key is a 4001")
     }
 
     func testAKindIsReadFromTheHostsOwnWords() throws {

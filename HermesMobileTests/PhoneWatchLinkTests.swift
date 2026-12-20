@@ -128,7 +128,8 @@ final class PhoneWatchLinkTests: XCTestCase {
         let host = BotSocketHost()
         host.always("profiles.list", .init(result: .object(["profiles": .array([.object(["id": .string("default")])])])))
         host.always("session.active_list", .init(result: .object(["sessions": .array([
-            .object(["id": .string("s-7"), "title": .string("Research"), "status": .string("waiting")])])])))
+            .object(["id": .string("s-7"), "session_key": .string("20261112_160419_ce1fd0"),
+                     "title": .string("Research"), "status": .string("waiting")])])])))
         host.always("approval.pending", .init(result: .object(["approvals": .array([
             .object(["request_id": .string("r-1"), "command": .string("rm -rf build"),
                      "choices": .array([.string("once"), .string("deny")])])])])))
@@ -244,7 +245,7 @@ final class PhoneWatchLinkTests: XCTestCase {
         let reply = await link.handle(.answer(requestID: "run:s-7:r-1", choiceID: "once"))
         XCTAssertEqual(reply, WatchMessage.answerResult(requestID: "run:s-7:r-1", choiceID: "once", outcome: .sent))
         let sent = try XCTUnwrap(host.requests.first { $0["method"].text == "approval.respond" })
-        XCTAssertEqual(sent["params"]["session_id"].text, "s-7")
+        XCTAssertEqual(sent["params"]["session_id"].text, "s-7", "The runtime id the wire id carries, as the live list gave it")
         XCTAssertEqual(sent["params"]["request_id"].text, "r-1")
         XCTAssertEqual(sent["params"]["choice"].text, "once")
     }

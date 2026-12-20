@@ -18,7 +18,9 @@ final class AllSessionsRequestWatcher {
     }
 
     /// One read through `client`. Never throws: a host that cannot answer leaves the last
-    /// reading in place, and a session it cannot ask is skipped.
+    /// reading in place, and a session it cannot ask is skipped. A listed session's `id` is its
+    /// runtime id, the only id the approval RPCs take; its stored key rides beside it as
+    /// `session_key`, which nothing here resumes.
     func read(via client: any BotTransport) async {
         let live: BotJSON
         do { live = try await client.call(.sessionActiveList) } catch { return }
