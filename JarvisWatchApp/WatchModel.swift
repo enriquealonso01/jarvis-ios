@@ -386,6 +386,9 @@ final class WatchModel {
     /// drives; its reply names the call it holds, and its mirror says the rest.
     func watchAnswered(callID: String) {
         Task {
+            // The VoIP push can cold-launch the app for the ring, and the owner can answer before
+            // the link finished activating: until it has, a send is refused as not activated.
+            await link.whenActivated()
             do {
                 let reply: WatchMessage? = try await link.send(.call(.answer(callID: callID)))
                 guard case .callState(let state)? = reply, let id = state.callID, id == callID, !state.isEnded else {
