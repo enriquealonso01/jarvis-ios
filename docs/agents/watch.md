@@ -130,7 +130,10 @@ Phone side, in `HermesMobileTests`: `WatchWireTests`,
 `CallManagerWatchTests` and `PhoneWatchLinkTests`. They stand in for
 `WCSession` and never reach the bridge or CallKit. Do not send a
 `hello(watchToken:)` or call `registerWatchToken` in a test: both write the
-token to `UserDefaults` and can POST to the production bridge.
+token to `UserDefaults` and can POST to the production bridge. A test that
+calls `PhoneWatchLink.start()` ends with `await link.stop()` before it
+returns: the loop `start()` begins otherwise outlives an async test, which
+crashed the run when a test left it running.
 
 The Watch bundles its own String Catalog, guarded like the phone's
 ([Localization](i18n.md)).
