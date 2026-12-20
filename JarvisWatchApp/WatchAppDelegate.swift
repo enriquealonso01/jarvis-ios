@@ -20,6 +20,20 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificatio
         completionHandler(.noData)
     }
 
+    /// watchOS wakes the app in the background when the iPhone sends while nothing is showing:
+    /// a `WKWatchConnectivityRefreshBackgroundTask`. The message arrives through the link's
+    /// delegate and is told like any other; the task is marked done after it had a moment.
+    func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
+        for task in backgroundTasks {
+            let delivery = task as? WKWatchConnectivityRefreshBackgroundTask
+            Task { @MainActor in
+                // A queued message follows the launch within moments; any other task is done at once.
+                if delivery != nil { try? await Task.sleep(for: .seconds(5)) }
+                task.setTaskCompletedWithSnapshot(false)
+            }
+        }
+    }
+
     // MARK: Notifications (the conformance is on the class)
 
     /// A request told while the app is showing: a banner, with a haptic instead of its sound.

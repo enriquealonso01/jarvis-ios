@@ -57,11 +57,15 @@ types with tests on the phone.
 ## The relay on the phone
 
 `PhoneWatchLink` (`HermesMobile/Features/Watch/`), started from
-`PushAppDelegate`. In the foreground it reads a snapshot every 15 seconds and
-sends the Watch what changed: in reach at once, otherwise as the application
-context, which the Watch reads when it comes back. In the background the
-gateway socket is closed (#902), so a Watch `hello` or `fetch` wakes the app
-for one read instead.
+`PushAppDelegate`. It reads a snapshot every 15 seconds for as long as iOS
+runs the app, the background included, and sends the Watch what changed: in
+reach at once; otherwise queued (`transferUserInfo`) when the snapshot holds
+a request the Watch has not been told of, which wakes a Watch that is not
+showing; otherwise as the application context, which the Watch reads when it
+comes back. Two more reads exist outside the cadence: a ring (the VoIP push
+that wakes the app also triggers a read at once) and an approval push that
+banners over the open app (`PushAppDelegate` refreshes the store, then the
+snapshot).
 
 - **Snapshot.** `AllSessionsRequestWatcher` reads the whole host
   (`session.active_list`, then `approval.pending` for each session it shows as
@@ -90,10 +94,27 @@ The README's deploy step is the maintainer's to run.
 
 ## Limits
 
-- watchOS suspends an app it has backgrounded, so a snapshot, a new request or
-  a `call/ended` push reaches the Watch only while its app is active or
-  ringing. The 30-second fetch runs while the Watch is showing; there are no
-  true background request alerts yet.
+- **A request reaches the Watch as late as the phone's next read.** With the
+  phone app in the foreground that is at most 15 seconds. With the phone
+  locked and idle the app is suspended and reads nothing: an alert push (the
+  bridge's own for a box approval) shows a banner on the phone but does not
+  wake the app's code, the app registers no background fetch, and at the pin
+  the dashboard has no REST route for approvals (they are gateway RPCs,
+  `session.active_list` and `approval.pending`, read over a socket opened
+  for the wake and closed again). So a request filed while the phone is dark
+  reaches the Watch at the next moment iOS runs the app: a JARVIS call (its
+  push wakes the app, the ring reads at once, and the call's audio keeps the
+  app reading every 15 seconds), the grace after the app leaves the
+  foreground (about 30 seconds), or the owner opening the app. Worst case is
+  unbounded. A reliable path needs a server-side wake for runtime requests (a
+  silent push) or background fetch; both are out of this change.
+- **The Watch hears a queued snapshot in the background.** watchOS resumes
+  the Watch app for a `WKWatchConnectivityRefreshBackgroundTask`; the app
+  holds the task for 5 seconds while the message arrives, then posts the
+  notification and marks the task done. When the system delivers is its call.
+- watchOS suspends an app it has backgrounded, so a plain snapshot or a
+  `call/ended` push reaches the Watch only while its app is active or ringing.
+  The 30-second fetch runs while the Watch is showing.
 - APNs tokens are topic-bound, and the Watch's PushKit token belongs to the
   `.voip` topic, so `call/ended` (sent on the plain bundle topic) is expected to
   be refused for it. The Watch still stops ringing: it ends its ring from the

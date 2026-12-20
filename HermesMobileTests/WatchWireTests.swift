@@ -130,6 +130,19 @@ final class WatchWireTests: XCTestCase {
                        .ring, "Only within the window")
     }
 
+    // MARK: Arrivals
+
+    func testTheArrivalsInASnapshotAreTheRequestsTheLastOneDidNotHold() {
+        let other = WatchRequest(id: "box:A-2", kind: .approval, title: "Ship", detail: "", subject: "", session: "Krendora",
+                                 choices: [], footer: nil, createdAt: Self.date, deadline: nil)
+        let first = WatchSnapshot(requests: [request])
+        XCTAssertEqual(WatchSnapshot().arrivals(since: nil), [])
+        XCTAssertEqual(first.arrivals(since: nil).map(\.id), [request.id],
+                       "A Watch that has heard nothing is told of everything waiting")
+        XCTAssertEqual(first.arrivals(since: first), [], "An unchanged list wakes nobody")
+        XCTAssertEqual(WatchSnapshot(requests: [request, other]).arrivals(since: first).map(\.id), [other.id])
+    }
+
     // MARK: The outbox
 
     private func note(_ id: String) -> WatchVoiceNote {

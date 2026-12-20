@@ -1,6 +1,5 @@
 import Combine
 import Foundation
-import UIKit
 import WatchConnectivity
 
 /// The slice of `WCSession` the link uses, so a test can stand in for the Watch.
@@ -36,14 +35,17 @@ extension WCSession: WatchLinkSession {
 /// the signing key, so it reads for the Watch, submits its voice notes, answers its requests and
 /// steers its call, and sends back what the server said. Started from `PushAppDelegate`.
 ///
-/// While the app is in the foreground it reads the Watch's snapshot on a cadence and sends what
-/// changed. The socket closes in the background (#902), so then the Watch's own `hello` and
-/// `fetch` wake the app for one read; a Watch in reach gets each result back at once.
+/// It reads on a cadence for as long as iOS runs the app: in the foreground; while a call keeps
+/// it alive in the background; and in the moments a wake gives it, such as the ring that wakes
+/// it (the socket #902 lost is opened again for the read). A suspended app reads nothing and an
+/// alert push does not wake its code, so a Watch that is not showing is woken for a request it
+/// has not heard of, and otherwise gets the latest state when it comes back. The Watch's own
+/// `hello` and `fetch` are one read each.
 @MainActor
 final class PhoneWatchLink: NSObject, WCSessionDelegate {
     static let shared = PhoneWatchLink(link: WCSession.isSupported() ? WCSession.default : nil)
 
-    /// How often the app reads the Watch's snapshot while it is in the foreground.
+    /// How often the app reads the Watch's snapshot while iOS runs it.
     static let pollInterval: Duration = .seconds(15)
     /// The Watch's list holds at most this many chats, the most recently used.
     static let sessionLimit = 40
@@ -76,6 +78,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     // MARK: Lifecycle
 
+    /// Starts the reads. The loop ticks whenever the process runs, in the background too: iOS
+    /// suspends a backgrounded app between its wakes, so nothing is read then, and whatever
+    /// woke it (a call's push, the audio of a call up) gets the next read at once.
     func start() {
         guard loop == nil else { return }
         link?.activate(delegate: self)
@@ -83,7 +88,7 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if UIApplication.shared.applicationState != .background { await self.refresh() }
+                await self.refresh()
                 try? await Task.sleep(for: Self.pollInterval)
             }
         }
@@ -91,10 +96,11 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     /// Reads the Watch's snapshot and sends it when it changed since the Watch last heard one.
     func refresh(force: Bool = false) async {
+        let previous = sentSnapshot
         let snapshot = await makeSnapshot()
         let changed = snapshot != sentSnapshot
         sentSnapshot = snapshot
-        if force || changed { push(.snapshot(snapshot)) }
+        if force || changed { publish(snapshot, since: previous) }
     }
 
     /// One read for a Watch that asked: its reply is the snapshot, so nothing is pushed too.
@@ -291,10 +297,16 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     // MARK: Calls
 
     /// The phone's call as it changes, for the Watch's call screen, without the unchanged.
+    /// A ring is a wake from the background: read again, so a Watch out of reach hears what is
+    /// waiting while it rings.
     private func observeCalls() {
         callObservation = calls.watchCallUpdates
             .removeDuplicates()
-            .sink { [weak self] state in self?.push(.callState(state)) }
+            .sink { [weak self] state in
+                guard let self else { return }
+                self.push(.callState(state))
+                if state.state == "ringing" { Task { await self.refresh() } }
+            }
     }
 
     // MARK: Sending
@@ -304,6 +316,17 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         guard let link else { return }
         let dictionary = message.dictionary
         if link.isReachable { link.send(dictionary) { _ in } } else { link.keepLatest(dictionary) }
+    }
+
+    /// A snapshot goes at once to a Watch in reach. One holding a request the Watch has not
+    /// been told of is queued otherwise, which wakes a Watch that is not showing; the rest wait
+    /// as the application context, which the Watch reads when it comes back.
+    private func publish(_ snapshot: WatchSnapshot, since previous: WatchSnapshot?) {
+        guard let link else { return }
+        let dictionary = WatchMessage.snapshot(snapshot).dictionary
+        if link.isReachable { link.send(dictionary) { _ in } }
+        else if !snapshot.arrivals(since: previous).isEmpty { link.queue(dictionary) }
+        else { link.keepLatest(dictionary) }
     }
 
     /// A result the Watch must get once its request arrives by a queue.

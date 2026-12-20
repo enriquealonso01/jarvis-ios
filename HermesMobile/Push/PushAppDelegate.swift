@@ -69,9 +69,13 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
     ) {
         let userInfo = notification.request.content.userInfo
         Task { @MainActor in
-            // An approval push banners over the app, and the list reads again.
+            // An approval push banners over the app: the list reads again, and the Watch's
+            // snapshot with it, rather than at the next cadence tick.
             if JarvisApprovalsPush.isApproval(userInfo) {
-                Task { await JarvisApprovalsStore.shared.refresh() }
+                Task {
+                    await JarvisApprovalsStore.shared.refresh()
+                    await PhoneWatchLink.shared.refresh(force: true)
+                }
                 completionHandler([.banner, .list, .sound, .badge])
                 return
             }

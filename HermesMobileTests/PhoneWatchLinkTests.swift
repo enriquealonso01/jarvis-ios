@@ -8,15 +8,25 @@ import WatchConnectivity
 private final class WatchOnTheLine: WatchLinkSession {
     var isReachable = true
     private(set) var sent: [[String: Any]] = []    // for a Watch in reach
+    private(set) var queued: [[String: Any]] = []  // user info: wakes a Watch that is not showing
     private(set) var latest: [[String: Any]] = []  // the application context: the last state of its kind
+    /// Called each time something is queued or kept, for a test that waits on one.
+    var onQueue: (() -> Void)?
+    var onKeepLatest: (() -> Void)?
 
     func activate(delegate: WCSessionDelegate) {}
     func send(_ message: [String: Any], completion: @escaping ((any Error)?) -> Void) {
         sent.append(message)
         completion(nil)
     }
-    func queue(_ message: [String: Any]) {}
-    func keepLatest(_ message: [String: Any]) { latest.append(message) }
+    func queue(_ message: [String: Any]) {
+        queued.append(message)
+        onQueue?()
+    }
+    func keepLatest(_ message: [String: Any]) {
+        latest.append(message)
+        onKeepLatest?()
+    }
 
     /// The call mirrors it was sent, in order.
     var callStates: [WatchCallState] {
@@ -317,5 +327,65 @@ final class PhoneWatchLinkTests: XCTestCase {
         await link.refresh(force: true)
         XCTAssertEqual(watch.sent.count, 1)
         XCTAssertEqual(watch.latest.count, 1)
+    }
+
+    // MARK: Out of reach, and in the background
+
+    func testARequestTheWatchHasNotHeardOfWakesAWatchOutOfReachAndNothingElseDoes() async throws {
+        let watch = WatchOnTheLine()
+        watch.isReachable = false
+        let api = BoxAPI(snapshot: .init(now: nil, keyFingerprint: nil, alertRegistered: false, pending: [], recent: []))
+        let store = makeStore(api)
+        await store.refresh()
+        let link = PhoneWatchLink(link: watch, makeClient: { nil }, approvals: store, calls: idleCalls())
+
+        await link.refresh()
+        await link.refresh(force: true)
+        XCTAssertEqual(watch.queued.count, 0, "A snapshot with nothing new wakes nobody")
+        XCTAssertEqual(watch.latest.count, 2, "It waits as the latest state instead")
+
+        api.snapshot = try JarvisApprovals.snapshot(from: listing)
+        await store.refresh()
+        await link.refresh()
+        XCTAssertEqual(watch.queued.count, 1, "A new request is queued, which the system delivers to a Watch that is not showing")
+        guard case .snapshot(let snapshot)? = WatchMessage(dictionary: watch.queued[0]) else { return XCTFail("A snapshot") }
+        XCTAssertEqual(snapshot.requests.map(\.id), ["box:A-1"])
+        XCTAssertEqual(watch.sent.count, 0)
+    }
+
+    func testARingReadsTheHostAgainSoAWatchOutOfReachHearsWhatIsWaiting() async throws {
+        let watch = WatchOnTheLine()
+        watch.isReachable = false
+        let api = BoxAPI(snapshot: .init(now: nil, keyFingerprint: nil, alertRegistered: false, pending: [], recent: []))
+        let store = makeStore(api)
+        await store.refresh()
+        let standIn = WatchCallStandIn()
+        let calls = CallManager(requestingStartWith: nil, answeringWith: standIn.answer, notifyingBridgeOfEnd: standIn.bridgeHeard)
+        defer { calls.endActiveCall() }
+        let link = PhoneWatchLink(link: watch, makeClient: { nil }, approvals: store, calls: calls)
+
+        // The loop's first read: nothing is waiting, so nothing is queued.
+        let read = expectation(description: "first read")
+        watch.onKeepLatest = { read.fulfill() }
+        link.start()
+        await fulfillment(of: [read], timeout: 5)
+        watch.onKeepLatest = nil
+        XCTAssertEqual(watch.queued.count, 0)
+
+        // An approval lands while the phone is dark: the loop alone would take a cadence to see it.
+        api.snapshot = try JarvisApprovals.snapshot(from: listing)
+        await store.refresh()
+        XCTAssertEqual(watch.queued.count, 0, "Nothing reads until something wakes the app")
+
+        // The VoIP push wakes it: the ring reads at once.
+        let queued = expectation(description: "the ring's read")
+        watch.onQueue = { queued.fulfill() }
+        calls.handleVoIPPayload(["reason": "JARVIS call", "call_id": "c-1", "gateway_ws": "/voice-gw"])
+        await fulfillment(of: [queued], timeout: 5)
+        guard case .snapshot(let snapshot)? = WatchMessage(dictionary: watch.queued[0]) else { return XCTFail("A snapshot") }
+        XCTAssertEqual(snapshot.requests.map(\.id), ["box:A-1"], "A Watch out of reach hears it while the phone rings")
+        XCTAssertEqual(watch.callStates.count, 0, "Out of reach, the ring itself is only kept as the latest state")
+        XCTAssertEqual(watch.latest.compactMap { WatchMessage(dictionary: $0) }.last,
+                       WatchMessage.callState(WatchCallState(callID: "c-1", state: "ringing", muted: false, transcript: nil)))
     }
 }

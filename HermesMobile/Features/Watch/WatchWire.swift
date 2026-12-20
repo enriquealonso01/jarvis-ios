@@ -122,6 +122,15 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     var call = WatchCallState.idle
 }
 
+extension WatchSnapshot {
+    /// The requests in this snapshot that `previous` did not hold: what a Watch that is not
+    /// showing has not been told of, and is woken for.
+    func arrivals(since previous: WatchSnapshot?) -> [WatchRequest] {
+        let known = Set(previous?.requests.map(\.id) ?? [])
+        return requests.filter { !known.contains($0.id) }
+    }
+}
+
 /// A chat the Watch can send a voice note to.
 struct WatchSession: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// The stored session key `session.resume` takes.
