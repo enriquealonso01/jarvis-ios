@@ -72,7 +72,8 @@ final class PhoneWatchLinkTests: XCTestCase {
         """.utf8)
 
     private let chat = WatchSession(id: "tip", profile: "default", title: "Plan", preview: "")
-    private let signingKey = Curve25519.Signing.PrivateKey(rawRepresentation: Data((1...32).map { UInt8($0) }))
+    /// Thirty-two constant bytes are always a valid key, so this cannot throw.
+    private let signingKey = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data((1...32).map { UInt8($0) }))
 
     // MARK: Fixtures
 

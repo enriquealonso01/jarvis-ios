@@ -14,7 +14,7 @@ final class WatchWireTests: XCTestCase {
         id: WatchRequestID.runtime(sessionID: "s-7", requestID: "r-1"), kind: .command, title: "rm -rf build",
         detail: "Deletes the build folder", subject: "terminal", session: "Research",
         choices: [.init(id: "once", label: "Allow once"), .init(id: "deny", label: "Deny")],
-        footer: nil, createdAt: Self.date, deadline: nil)
+        footer: nil, createdAt: WatchWireTests.date, deadline: nil)
 
     private var messages: [WatchMessage] {
         [.hello(watchToken: "ab12"), .hello(watchToken: nil), .fetch,
