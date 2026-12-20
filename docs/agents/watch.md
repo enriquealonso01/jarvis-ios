@@ -93,8 +93,10 @@ snapshot).
   `prompt.submit` into the chat the Watch was showing.
 - **Call.** `CallManager.watchCallState` mirrors the call; the Watch's answer
   drives the same CallKit action as the phone's button, with the speaker on.
-  The Watch's PushKit token is forwarded in `POST /bridge/register` as
-  `watch_token`.
+  The Watch's PushKit token rides on its `hello`, and is said again on each
+  tick until the phone answers one carrying it, so a token that arrives out of
+  reach does not wait for the next launch. The phone forwards it in
+  `POST /bridge/register` as `watch_token`.
 
 ## The bridge
 

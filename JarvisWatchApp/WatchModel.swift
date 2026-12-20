@@ -39,6 +39,9 @@ final class WatchModel {
     @ObservationIgnored private let outboxURL: URL
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var saidHello = false
+    /// The PushKit token that rode on the hello the phone answered. Until it is the current one,
+    /// a tick says hello again instead of only asking for the snapshot.
+    @ObservationIgnored private var acknowledgedToken: String?
     @ObservationIgnored private var categories: [String: UNNotificationCategory] = [:]
 
     /// The chats a note can go to, the most recently used first.
@@ -121,18 +124,26 @@ final class WatchModel {
         }
     }
 
-    /// Says hello once a launch (its PushKit token rides along); after that, just asks for the
-    /// snapshot.
+    /// Says hello until the phone answers one carrying the Watch's current PushKit token (the
+    /// first hello of a launch carries it, when APNs has given one); after that, just asks for
+    /// the snapshot.
     private func greetOrFetch() async {
         guard isReachable else { return }
-        if saidHello {
+        if saidHello, acknowledgedToken == pushToken {
             await fetch()
             return
         }
+        await hello()
+    }
+
+    /// The phone's snapshot is its word that it took the token.
+    private func hello() async {
+        let token = pushToken
         do {
-            let reply: WatchMessage? = try await link.send(.hello(watchToken: pushToken))
+            let reply: WatchMessage? = try await link.send(.hello(watchToken: token))
             if case .snapshot(let snapshot)? = reply { apply(snapshot) }
             saidHello = true
+            acknowledgedToken = token
         } catch {
             // Out of reach after all: hello is said again when it is back.
             Self.log.error("hello failed: \(error.localizedDescription, privacy: .public)")
@@ -429,14 +440,12 @@ final class WatchModel {
     }
 
     /// PushKit gave the Watch a token: the phone registers it with the bridge. Launch's hello
-    /// carries it; a token that arrives later is said on its own.
+    /// carries it; a token that arrives later is said at once, and again on each tick until the
+    /// phone has answered it.
     func pushTokenUpdated(_ token: String) {
         pushToken = token
         defaults.set(token, forKey: Self.tokenKey)
         guard saidHello, isReachable else { return }
-        Task {
-            let reply: WatchMessage? = try? await link.send(.hello(watchToken: token))
-            if case .snapshot(let snapshot)? = reply { apply(snapshot) }
-        }
+        Task { await hello() }
     }
 }
