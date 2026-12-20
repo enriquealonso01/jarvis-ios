@@ -331,6 +331,39 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Notes the Watch wrote down while the iPhone was out of reach, oldest first. Each leaves as
+/// the phone takes it; a note the phone refuses is not kept, its reason is shown instead.
+struct WatchVoiceNoteOutbox: Equatable {
+    /// How many notes wait at most. A full outbox refuses a new note and says so, rather than
+    /// dropping one the owner was told was kept.
+    static let limit = 20
+    private(set) var notes: [WatchVoiceNote] = []
+
+    var isFull: Bool { notes.count >= Self.limit }
+
+    /// Adds `note` unless the outbox is full. A note sent again replaces the one it repeats.
+    mutating func enqueue(_ note: WatchVoiceNote) -> Bool {
+        notes.removeAll { $0.id == note.id }
+        guard notes.count < Self.limit else { return false }
+        notes.append(note)
+        return true
+    }
+
+    mutating func remove(id: String) { notes.removeAll { $0.id == id } }
+
+    static func load(from url: URL) -> WatchVoiceNoteOutbox? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(WatchVoiceNoteOutbox.self, from: data)
+    }
+
+    func save(to url: URL) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+}
+
+extension WatchVoiceNoteOutbox: Codable {}
+
 /// What the Watch asks of the phone's live call. The phone keeps the media; the Watch only steers.
 enum WatchCallEvent: Codable, Equatable, Sendable {
     case answer(callID: String)
@@ -375,7 +408,8 @@ enum WatchCallEvent: Codable, Equatable, Sendable {
 /// The phone's call, mirrored to the Watch. The audio stays on the iPhone; the Watch shows the
 /// transcript and holds Mute and End.
 struct WatchCallState: Codable, Equatable, Sendable {
-    /// The push's `call_id`; nil when the phone has no call.
+    /// The push's `call_id`: the phone's live push call, or the one it ended last, so the Watch
+    /// can tell which of its calls a state closes. Nil when the phone has no push call to name.
     let callID: String?
     /// The phone's own words for it: `idle`, `ringing`, `connecting`, `active`, `active · speaking`, `failed: …`.
     let state: String
@@ -404,8 +438,9 @@ struct WatchCallState: Codable, Equatable, Sendable {
 
     /// Connecting or live.
     var isUp: Bool { callID != nil && (state == "connecting" || state.hasPrefix("active")) }
-    /// Over, one way or another: the phone has no call, or said this one is idle or failed. A
-    /// failure is told before the call is cleared, so the id can still be there.
+    /// Over, one way or another: the phone has no push call to name, or said this one is idle or
+    /// failed. A push call keeps its id after it ends, so a Watch ringing that id knows the
+    /// phone closed it; a state for another id is another call, and no concern of the Watch's.
     var isEnded: Bool { callID == nil || state == "idle" || state.hasPrefix("failed") }
 }
 

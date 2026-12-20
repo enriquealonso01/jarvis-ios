@@ -29,7 +29,7 @@ extension WCSession: WatchLinkSession {
 
     func queue(_ message: [String: Any]) { transferUserInfo(message) }
 
-    func keepLatest(_ message: [String: Any]) { updateApplicationContext(message) }
+    func keepLatest(_ message: [String: Any]) { try? updateApplicationContext(message) }
 }
 
 /// The phone's half of the Watch link. The phone is the relay: it holds the JARVIS sign-in and

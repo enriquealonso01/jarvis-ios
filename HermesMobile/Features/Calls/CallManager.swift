@@ -96,15 +96,29 @@ final class CallManager: NSObject, ObservableObject {
     // MARK: The Watch's hand on the live call
 
     /// The push's `call_id` while a push-originated call is up, so the Watch can tell its own
-    /// call from another. A direct call has none: the Watch never saw it.
+    /// call from another. A direct call has none: the Watch never saw it. The payload is set a
+    /// few lines before the call is, and it is cleared a few lines before the phone says the call
+    /// is over, so "up" is the CallKit call, not the payload.
     var watchCallID: String? {
-        guard let payload = pendingAnswerPayload, payload.scheduledBy != "ios-app-direct" else { return nil }
+        guard let payload = pendingAnswerPayload, payload.scheduledBy != "ios-app-direct",
+              activeCallUUID != nil else { return nil }
         return payload.callID
+    }
+
+    /// The push call that ended last. The mirror still names it once the phone says the call is
+    /// over: the Watch may still be ringing that id, and acts only on a mirror of the call it
+    /// holds, so a stale "idle" cannot drop a fresh ring.
+    private var lastEndedPushCallID: String?
+
+    /// What the mirror calls the phone's call: the live push call, or the one that just ended.
+    private var mirrorCallID: String? {
+        if let live = watchCallID { return live }
+        return callState == "idle" || callState.hasPrefix("failed") ? lastEndedPushCallID : nil
     }
 
     /// The call as the Watch mirrors it (`PhoneWatchLink`).
     var watchCallState: WatchCallState {
-        WatchCallState(callID: watchCallID, state: callState, muted: isCallMuted, transcript: lastTranscript)
+        WatchCallState(callID: mirrorCallID, state: callState, muted: isCallMuted, transcript: lastTranscript)
     }
 
     /// That, each time the state, the transcript or the mute changes. It starts with the call as
@@ -112,7 +126,7 @@ final class CallManager: NSObject, ObservableObject {
     var watchCallUpdates: AnyPublisher<WatchCallState, Never> {
         Publishers.CombineLatest3($callState, $lastTranscript, $isCallMuted)
             .map { [weak self] state, transcript, muted in
-                WatchCallState(callID: self?.watchCallID, state: state, muted: muted, transcript: transcript)
+                WatchCallState(callID: self?.mirrorCallID, state: state, muted: muted, transcript: transcript)
             }
             .eraseToAnyPublisher()
     }
@@ -513,7 +527,10 @@ final class CallManager: NSObject, ObservableObject {
         localLine = nil
         remoteAudioLevel = 0
         // Same post-end redelivery memory for the failure path.
-        if let p = pendingAnswerPayload { recentlyEndedCallIDs[p.callID] = Date() }
+        if let p = pendingAnswerPayload {
+            recentlyEndedCallIDs[p.callID] = Date()
+            lastEndedPushCallID = p.callID
+        }
         pendingAnswerPayload = nil
         activeCallUUID = nil
         sessionInfo = ""
@@ -595,7 +612,10 @@ final class CallManager: NSObject, ObservableObject {
         localLine = nil
         remoteAudioLevel = 0
         // Remember this call_id so a late APNs re-delivery can't ring again.
-        if let p = pendingAnswerPayload { recentlyEndedCallIDs[p.callID] = Date() }
+        if let p = pendingAnswerPayload {
+            recentlyEndedCallIDs[p.callID] = Date()
+            lastEndedPushCallID = p.callID
+        }
         pendingAnswerPayload = nil
         activeCallUUID = nil
         callState = "idle"
