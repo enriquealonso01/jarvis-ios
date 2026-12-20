@@ -94,6 +94,16 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         }
     }
 
+    /// Ends the reads: the loop leaves after the read it is on, and the call is not mirrored
+    /// any more. Returns once the loop is gone, so nothing it started is left behind.
+    func stop() async {
+        let running = loop
+        loop = nil
+        callObservation = nil
+        running?.cancel()
+        _ = await running?.value
+    }
+
     /// Reads the Watch's snapshot and sends it when it changed since the Watch last heard one.
     func refresh(force: Bool = false) async {
         let previous = sentSnapshot

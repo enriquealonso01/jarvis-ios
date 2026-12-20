@@ -383,6 +383,10 @@ final class PhoneWatchLinkTests: XCTestCase {
         watch.onQueued = { if case .snapshot? = $0 { queued.fulfill() } }
         calls.handleVoIPPayload(["reason": "JARVIS call", "call_id": "c-1", "gateway_ws": "/voice-gw"])
         await fulfillment(of: [queued], timeout: 5)
+        watch.onQueued = nil
+        // The loop ends here, with the test: a task left running would outlive the test that
+        // started it.
+        await link.stop()
         guard case .snapshot(let snapshot)? = WatchMessage(dictionary: watch.queued[0]) else { return XCTFail("A snapshot") }
         XCTAssertEqual(snapshot.requests.map(\.id), ["box:A-1"], "A Watch out of reach hears it while the phone rings")
         XCTAssertEqual(watch.callStates.count, 0, "Out of reach, the ring itself is only kept as the latest state")
