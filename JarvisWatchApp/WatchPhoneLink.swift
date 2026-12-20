@@ -36,6 +36,9 @@ enum WatchLinkError: Error {
 final class WatchPhoneLink: NSObject, WCSessionDelegate {
     private let session: (any PhoneLinkSession)?
     private(set) var isActivated = false
+    /// An activation has completed once, so `isActivated` says all there is to know.
+    private var activationSettled = false
+    private var activationWaiters: [CheckedContinuation<Void, Never>] = []
     /// The session finished activating: reachability is known from here on.
     var onActivated: (() -> Void)?
     /// A message the phone sent on its own.
@@ -55,6 +58,15 @@ final class WatchPhoneLink: NSObject, WCSessionDelegate {
 
     func activate() { session?.activate(delegate: self) }
 
+    /// Returns once the session finished activating, so `isReachable` means something. A
+    /// notification's action can cold-launch the app before it has.
+    func whenActivated() async {
+        guard session != nil, !activationSettled else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            activationWaiters.append(continuation)
+        }
+    }
+
     /// Sends `message` and returns what the phone answered, or throws when it could not go.
     func send(_ message: WatchMessage) async throws -> WatchMessage? {
         guard let session else { throw WatchLinkError.noLink }
@@ -69,9 +81,13 @@ final class WatchPhoneLink: NSObject, WCSessionDelegate {
     }
 
     private func activationCompleted(_ state: WCSessionActivationState) {
+        activationSettled = true
         isActivated = state == .activated
         onActivated?()
         onReachability?(isReachable)
+        let waiters = activationWaiters
+        activationWaiters.removeAll()
+        waiters.forEach { $0.resume() }
     }
 }
 

@@ -22,8 +22,8 @@ final class WatchModel {
                                    defaults: .standard)
 
     /// How often the Watch asks the phone for its snapshot while it is showing. The phone pushes
-    /// a change only while it is in the foreground, so an asked-for read is what keeps a raised
-    /// wrist current.
+    /// a change only while iOS runs it (the foreground, or a call), so an asked-for read is
+    /// what keeps a raised wrist current.
     static let pollInterval: Duration = .seconds(30)
     /// At most this many arrivals are told at once, newest first: the first snapshot after an
     /// install can carry a whole backlog.
@@ -321,6 +321,9 @@ final class WatchModel {
     @discardableResult
     func answer(_ request: WatchRequest, choice: WatchRequest.Choice) async -> WatchAnswerOutcome? {
         store.markSending(request.id)
+        // A notification's action can cold-launch the app before the link finished activating:
+        // reachability is not known until it has.
+        await link.whenActivated()
         guard isReachable else {
             hold(request.id)
             WKInterfaceDevice.current().play(.failure)
@@ -356,7 +359,10 @@ final class WatchModel {
     func handleNotification(requestID: String?, action: String) async {
         guard let requestID else { return }
         // A cold start may have nothing but the file: read first, so the tap finds its request.
-        if !hasSnapshot { await fetch() }
+        if !hasSnapshot {
+            await link.whenActivated()
+            await fetch()
+        }
         if action == UNNotificationDefaultActionIdentifier {
             openRequest(requestID)
             return
