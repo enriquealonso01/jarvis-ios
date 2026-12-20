@@ -57,7 +57,10 @@ types with tests on the phone.
 
 `PhoneWatchLink` (`HermesMobile/Features/Watch/`), started from
 `PushAppDelegate`. It reads a snapshot every 15 seconds for as long as iOS
-runs the app, the background included, and sends the Watch what changed: in
+runs the app, the background included, once a Watch is known: the session
+reports one paired with the app installed, or one has sent a message. Until
+then the relay only answers; a phone without a Watch reads nothing, not
+even for a ring or an approval push. It sends the Watch what changed: in
 reach at once; otherwise queued (`transferUserInfo`) when the snapshot holds
 a request the Watch has not been told of, which wakes a Watch that is not
 showing; otherwise as the application context, which the Watch reads when it

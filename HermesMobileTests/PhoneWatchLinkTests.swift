@@ -7,6 +7,9 @@ import WatchConnectivity
 @MainActor
 private final class WatchOnTheLine: WatchLinkSession {
     var isReachable = true
+    /// A paired Watch with this app installed, as most tests assume.
+    var hasWatch = true
+    private(set) var activated = false
     private(set) var sent: [[String: Any]] = []    // for a Watch in reach
     private(set) var queued: [[String: Any]] = []  // user info: wakes a Watch that is not showing
     private(set) var latest: [[String: Any]] = []  // the application context: the last state of its kind
@@ -14,7 +17,7 @@ private final class WatchOnTheLine: WatchLinkSession {
     var onQueued: ((WatchMessage?) -> Void)?
     var onKept: ((WatchMessage?) -> Void)?
 
-    func activate(delegate: WCSessionDelegate) {}
+    func activate(delegate: WCSessionDelegate) { activated = true }
     func send(_ message: [String: Any], completion: @escaping ((any Error)?) -> Void) {
         sent.append(message)
         completion(nil)
@@ -271,6 +274,28 @@ final class PhoneWatchLinkTests: XCTestCase {
         let refused = await link.handle(ask)
         guard case .answerResult("run:s-7:r-1", "once", .failed(let reason))? = refused,
               !reason.isEmpty else { return XCTFail("A refusal is failed with a reason: \(String(describing: refused))") }
+    }
+
+    // MARK: Lifecycle
+
+    func testWithNoPairedWatchNoLoopStarts() async {
+        let watch = WatchOnTheLine()
+        watch.hasWatch = false
+        let link = PhoneWatchLink(link: watch, makeClient: { nil }, approvals: emptyBox(), calls: idleCalls())
+
+        link.start()
+        XCTAssertTrue(watch.activated, "The relay is ready for a Watch all the same")
+        XCTAssertFalse(link.isReading, "A phone without a Watch reads nothing on a cadence")
+
+        // What a ring or an approval push asks for: nothing is read for a Watch that is not there.
+        await link.refresh(force: true)
+        XCTAssertEqual(watch.sent.count + watch.latest.count, 0)
+
+        // The Watch's first message says it exists: the reads begin from there.
+        _ = await link.handle(.fetch)
+        XCTAssertTrue(link.isReading)
+        await link.stop()
+        XCTAssertFalse(link.isReading)
     }
 
     // MARK: Calls

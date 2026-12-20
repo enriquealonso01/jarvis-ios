@@ -6,6 +6,8 @@ import WatchConnectivity
 @MainActor
 protocol WatchLinkSession: AnyObject {
     var isReachable: Bool { get }
+    /// A paired Watch with this app installed. Only an activated session answers truly.
+    var hasWatch: Bool { get }
     /// Takes `delegate`, then activates.
     func activate(delegate: WCSessionDelegate)
     /// `message` reaches the Watch now, or the completion says why it did not.
@@ -17,6 +19,8 @@ protocol WatchLinkSession: AnyObject {
 }
 
 extension WCSession: WatchLinkSession {
+    var hasWatch: Bool { isPaired && isWatchAppInstalled }
+
     func activate(delegate: WCSessionDelegate) {
         self.delegate = delegate
         activate()
@@ -41,6 +45,9 @@ extension WCSession: WatchLinkSession {
 /// alert push does not wake its code, so a Watch that is not showing is woken for a request it
 /// has not heard of, and otherwise gets the latest state when it comes back. The Watch's own
 /// `hello` and `fetch` are one read each.
+///
+/// Nothing is read until a Watch is known (`watchKnown`). A phone without one is still a relay,
+/// ready to answer, but opens no socket to the host or the bridge on a cadence.
 @MainActor
 final class PhoneWatchLink: NSObject, WCSessionDelegate {
     static let shared = PhoneWatchLink(link: WCSession.isSupported() ? WCSession.default : nil)
@@ -56,9 +63,20 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     private let calls: CallManager
     private let watcher = AllSessionsRequestWatcher()
     private var loop: Task<Void, Never>?
+    /// `start()` ran and `stop()` has not ended it.
+    private var started = false
+    /// A Watch sent a message since launch.
+    private var heardFromWatch = false
     private var callObservation: AnyCancellable?
     /// What the Watch last heard, so an unchanged snapshot is not sent again.
     private var sentSnapshot: WatchSnapshot?
+
+    /// True while the cadence reads run: once a Watch is known, and only then.
+    var isReading: Bool { loop != nil }
+
+    /// A Watch is known: the session reports one paired with this app installed, or one has
+    /// sent a message since launch.
+    private var watchKnown: Bool { link?.hasWatch == true || heardFromWatch }
 
     init(link: (any WatchLinkSession)? = nil,
          makeClient: @escaping @MainActor () -> (any BotTransport)? = PhoneWatchLink.liveClient,
@@ -78,13 +96,22 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     // MARK: Lifecycle
 
-    /// Starts the reads. The loop ticks whenever the process runs, in the background too: iOS
-    /// suspends a backgrounded app between its wakes, so nothing is read then, and whatever
-    /// woke it (a call's push, the audio of a call up) gets the next read at once.
+    /// Starts the relay for every user: the link is activated and the call mirrored, so a Watch
+    /// is answered whenever one appears. The cadence reads begin here only if a Watch is known,
+    /// and otherwise the moment one is.
     func start() {
-        guard loop == nil else { return }
+        guard !started else { return }
+        started = true
         link?.activate(delegate: self)
         observeCalls()
+        startLoop()
+    }
+
+    /// The loop ticks whenever the process runs, in the background too: iOS suspends a
+    /// backgrounded app between its wakes, so nothing is read then, and whatever woke it (a
+    /// call's push, the audio of a call up) gets the next read at once.
+    private func startLoop() {
+        guard started, loop == nil, watchKnown else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -94,9 +121,16 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         }
     }
 
+    /// A Watch is heard from: the reads begin, if the relay was started.
+    private func noteWatch() {
+        heardFromWatch = true
+        startLoop()
+    }
+
     /// Ends the reads: the loop leaves after the read it is on, and the call is not mirrored
     /// any more. Returns once the loop is gone, so nothing it started is left behind.
     func stop() async {
+        started = false
         let running = loop
         loop = nil
         callObservation = nil
@@ -105,7 +139,10 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     }
 
     /// Reads the Watch's snapshot and sends it when it changed since the Watch last heard one.
+    /// Nothing is read until a Watch is known, whichever caller asks: the loop, a ring or an
+    /// approval push.
     func refresh(force: Bool = false) async {
+        guard watchKnown else { return }
         let previous = sentSnapshot
         let snapshot = await makeSnapshot()
         let changed = snapshot != sentSnapshot
@@ -189,6 +226,8 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     /// Does what `message` asks and returns the reply, or nil when there is none.
     func handle(_ message: WatchMessage) async -> WatchMessage? {
+        // Whatever it says, a message from the Watch is proof of one.
+        noteWatch()
         switch message {
         case .hello(let watchToken):
             if let watchToken, !watchToken.isEmpty { calls.registerWatchToken(watchToken) }
@@ -350,12 +389,20 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 // MARK: - WCSessionDelegate (the conformance is on the class)
 
 extension PhoneWatchLink {
+    /// Only once activated does the session say whether a Watch is paired with this app.
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
-                             error: (any Error)?) {}
+                             error: (any Error)?) {
+        Task { @MainActor in self.startLoop() }
+    }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) { session.activate() }
+
+    /// The Watch app was installed on a paired Watch while the phone ran.
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor in self.startLoop() }
+    }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         Task { @MainActor in self.reachabilityChanged() }
