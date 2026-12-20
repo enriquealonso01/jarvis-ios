@@ -10,9 +10,9 @@ private final class WatchOnTheLine: WatchLinkSession {
     private(set) var sent: [[String: Any]] = []    // for a Watch in reach
     private(set) var queued: [[String: Any]] = []  // user info: wakes a Watch that is not showing
     private(set) var latest: [[String: Any]] = []  // the application context: the last state of its kind
-    /// Called each time something is queued or kept, for a test that waits on one.
-    var onQueue: (() -> Void)?
-    var onKeepLatest: (() -> Void)?
+    /// Called with each message queued or kept, for a test that waits on one.
+    var onQueued: ((WatchMessage?) -> Void)?
+    var onKept: ((WatchMessage?) -> Void)?
 
     func activate(delegate: WCSessionDelegate) {}
     func send(_ message: [String: Any], completion: @escaping ((any Error)?) -> Void) {
@@ -21,11 +21,11 @@ private final class WatchOnTheLine: WatchLinkSession {
     }
     func queue(_ message: [String: Any]) {
         queued.append(message)
-        onQueue?()
+        onQueued?(WatchMessage(dictionary: message))
     }
     func keepLatest(_ message: [String: Any]) {
         latest.append(message)
-        onKeepLatest?()
+        onKept?(WatchMessage(dictionary: message))
     }
 
     /// The call mirrors it was sent, in order.
@@ -364,12 +364,13 @@ final class PhoneWatchLinkTests: XCTestCase {
         defer { calls.endActiveCall() }
         let link = PhoneWatchLink(link: watch, makeClient: { nil }, approvals: store, calls: calls)
 
-        // The loop's first read: nothing is waiting, so nothing is queued.
-        let read = expectation(description: "first read")
-        watch.onKeepLatest = { read.fulfill() }
+        // The loop's first read: nothing is waiting, so nothing is queued. (The call mirror is
+        // kept at once with the call as it is now; that is not the read.)
+        let read = expectation(description: "the loop's first read")
+        watch.onKept = { if case .snapshot? = $0 { read.fulfill() } }
         link.start()
         await fulfillment(of: [read], timeout: 5)
-        watch.onKeepLatest = nil
+        watch.onKept = nil
         XCTAssertEqual(watch.queued.count, 0)
 
         // An approval lands while the phone is dark: the loop alone would take a cadence to see it.
@@ -379,7 +380,7 @@ final class PhoneWatchLinkTests: XCTestCase {
 
         // The VoIP push wakes it: the ring reads at once.
         let queued = expectation(description: "the ring's read")
-        watch.onQueue = { queued.fulfill() }
+        watch.onQueued = { if case .snapshot? = $0 { queued.fulfill() } }
         calls.handleVoIPPayload(["reason": "JARVIS call", "call_id": "c-1", "gateway_ws": "/voice-gw"])
         await fulfillment(of: [queued], timeout: 5)
         guard case .snapshot(let snapshot)? = WatchMessage(dictionary: watch.queued[0]) else { return XCTFail("A snapshot") }
