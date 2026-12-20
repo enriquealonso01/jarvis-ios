@@ -367,9 +367,10 @@ final class WatchModel {
     }
 
     /// A tapped request notification: the body opens the request; an action answers it in
-    /// place, then tells how it went.
+    /// place, then tells how it went. Dismissing it is none of those: nothing is read, asked
+    /// or said.
     func handleNotification(requestID: String?, action: String) async {
-        guard let requestID else { return }
+        guard let requestID, action != UNNotificationDismissActionIdentifier else { return }
         // A cold start may have nothing but the file: read first, so the tap finds its request.
         if !hasSnapshot {
             await link.whenActivated()
