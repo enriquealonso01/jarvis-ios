@@ -238,8 +238,10 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             if !approvals.pending.contains(where: { $0.id == boxID }) { await approvals.refresh() }
             guard let item = approvals.pending.first(where: { $0.id == boxID }) else { return .resolvedElsewhere }
             await approvals.decide(item, decision)
-            // The bridge's own sentence for a refusal, before the card's words replace it.
-            if let refusal = approvals.refusal(for: boxID) { return .failed(refusal.errorDescription ?? "") }
+            // The bridge's own sentence for a refusal; a body without one leaves the card's words.
+            if let refusal = approvals.refusal(for: boxID) {
+                return .failed(refusal.detail ?? approvals.cardErrors[boxID]?.message ?? "")
+            }
             if !approvals.pending.contains(where: { $0.id == boxID }) { return .sent }
             return approvals.cardErrors[boxID].map { WatchAnswerOutcome.failed($0.message) }
                 ?? outcome(.uncertain, id: requestID)
@@ -261,12 +263,14 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             // this request; a missing, non-integer or negative count is no verdict at all.
             guard let resolved = reply["resolved"].integer, resolved >= 0 else { return outcome(.uncertain, id: requestID) }
             return outcome(resolved > 0 ? .answered : .alreadyResolved, id: requestID)
+        } catch BotFailure.rejected(let code) {
+            // The host replied, so the answer did not take: the same words the chat's card shows.
+            JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(error))")
+            return .failed([401, 403, -32601].contains(code)
+                ? BotFailure.rejected(code).localizedDescription
+                : String(localized: "The server did not accept that response. The request is still waiting."))
         } catch {
             // The answer may have reached the host before the socket went: never "failed".
-            if let failure = error as? BotFailure, failure != .transport {
-                JarvisClientLog.record("watch", "approval refused: \(HermesConnectionLog.reason(failure))")
-                return .failed(failure.errorDescription ?? "")
-            }
             JarvisClientLog.record("watch", "approval answer lost: \(HermesConnectionLog.reason(error))")
             return outcome(.uncertain, id: requestID)
         }
