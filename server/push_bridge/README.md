@@ -80,12 +80,12 @@ VoIP push on its own topic; no second APNs key.
 |---|---|---|
 | `POST /register` | app Bearer | gains an optional `watch_token` (the Watch's PushKit token, lowercase hex 64–200). Absent leaves the stored one alone; `""` clears it. Stored as `WATCH_DEVICE_TOKEN`. |
 | `GET /health` | — | adds `watch_registered` and `last_watch_push_error`. |
-| `POST /call/ended` | **app Bearer only** | `{call_id}` sends a silent push (topic `com.enriquecodes.jarvis.watchkitapp`, `apns-push-type: alert`, priority 5) so the Watch stops ringing when the phone answered, declined or hung up. 422 without a `call_id`. `pushed: false` when no Watch is registered. |
+| `POST /call/ended` | **app Bearer only** | `{call_id}` is acknowledged (`{"ok": true}`) and pushes nothing: APNs refuses an alert to the Watch's PushKit token, which belongs to its `.voip` topic (`BadDeviceToken`). The Watch stops ringing from the call state the phone mirrors over WatchConnectivity, or after its own 45-second ring. 422 without a `call_id`. |
 
 - Every VoIP send (`POST /call` and the scheduler tick) goes to `DEVICE_TOKEN` on `<APNS_BUNDLE_ID>.voip`
   first, then to `WATCH_DEVICE_TOKEN` on `com.enriquecodes.jarvis.watchkitapp.voip` when one is stored.
   The payload is the same for both, and a call counts as pushed when at least one device was sent to.
-- The Watch has its own error key (`LAST_WATCH_PUSH_ERROR`, `LAST_WATCH_ERROR`), so a Watch failure never
+- The Watch has its own error key (`LAST_WATCH_PUSH_ERROR`), so a Watch failure never
   overwrites the phone's `LAST_PUSH_ERROR` and a Watch success never clears it.
 - Not deployed with the patch: the live bridge runs `origin/v3`, and this lands only once that branch does.
 

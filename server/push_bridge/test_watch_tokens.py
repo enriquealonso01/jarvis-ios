@@ -1,6 +1,6 @@
 """The Watch's place in the bridge: its own PushKit token, the topic each VoIP push goes out
-on, and the push that stops it ringing. Run: python -m pytest server/push_bridge -q, or without
-pytest: python3 -m unittest discover -s server/push_bridge -p 'test_watch_tokens.py'
+on, and that an ended call pushes it nothing (its token is a VoIP one). Run: python -m pytest
+server/push_bridge -q, or without pytest: python3 -m unittest server.push_bridge.test_watch_tokens
 
 Plain unittest so the bridge's own venv needs no test framework beyond what it already has;
 pytest collects these classes with the rest of the folder. The APNs sends are replaced by
@@ -27,7 +27,6 @@ PHONE = "ab" * 32
 WATCH = "cd" * 32
 PHONE_TOPIC = "com.enriquecodes.jarvis.voip"
 WATCH_VOIP_TOPIC = "com.enriquecodes.jarvis.watchkitapp.voip"
-WATCH_TOPIC = "com.enriquecodes.jarvis.watchkitapp"
 
 
 def bearer(exp=None):
@@ -262,15 +261,16 @@ class WatchTokensCase(unittest.TestCase):
 
     # ---- /call/ended -------------------------------------------------------------------------
 
-    def test_call_ended_reaches_the_watch_as_a_silent_push(self):
+    def test_call_ended_pushes_nothing_even_with_a_watch_registered(self):
+        # The Watch's token is a PushKit one: APNs refuses it an alert (BadDeviceToken), so
+        # the bridge sends it VoIP pushes only. The Watch's ring stops from the call state the
+        # phone mirrors to it, or after its own timeout.
         self.register_watch()
         r = self.client.post("/call/ended", json={"call_id": "ab12cd34"}, headers=bearer())
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json(), {"ok": True, "pushed": True})
-        self.assertEqual(self.alerts, [
-            ({"aps": {"content-available": 1},
-              "jarvis": {"kind": "call", "event": "ended", "call_id": "ab12cd34"}},
-             WATCH, WATCH_TOPIC, "LAST_WATCH_ERROR", "5", "Watch")])
+        self.assertEqual(r.json(), {"ok": True})
+        self.assertEqual(self.alerts, [], "No alert goes to the Watch's token")
+        self.assertEqual(self.voip, [], "And no VoIP push: there is nothing to ring")
 
     def test_call_ended_is_for_the_app_only_and_needs_a_call_id(self):
         self.register_watch()
@@ -280,28 +280,6 @@ class WatchTokensCase(unittest.TestCase):
         self.assertEqual(self.client.post("/call/ended", json={"call_id": "  "}, headers=bearer()).status_code, 422)
         self.assertEqual(self.client.post("/call/ended", json={}, headers=bearer()).status_code, 422)
         self.assertEqual(self.alerts, [], "Nothing is pushed for a refused or id-less end")
-
-    def test_call_ended_without_a_watch_is_ok_and_pushes_nothing(self):
-        r = self.client.post("/call/ended", json={"call_id": "ab12cd34"}, headers=bearer())
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["pushed"], False)
-        self.assertEqual(self.alerts, [])
-
-    def test_the_watch_silent_push_uses_the_watch_topic(self):
-        # No Watch registered: nothing goes out, and that is not an error.
-        with self.real_senders():
-            self.assertFalse(self.m._send_watch_silent({"aps": {"content-available": 1}, "jarvis": {"kind": "call"}}))
-            self.assertEqual(_FakeHTTP.sent, [])
-        self.register_watch()
-        with self.real_senders():
-            self.assertTrue(self.m._send_watch_silent({"aps": {"content-available": 1}, "jarvis": {"kind": "call"}}))
-        self.assertEqual(len(_FakeHTTP.sent), 1)
-        sent = _FakeHTTP.sent[0]
-        self.assertEqual(sent["headers"]["apns-topic"], WATCH_TOPIC)
-        self.assertEqual(sent["headers"]["apns-push-type"], "alert")
-        self.assertEqual(sent["headers"]["apns-priority"], "5")
-        self.assertTrue(sent["url"].endswith("/3/device/" + WATCH))
-        self.assertEqual(sent["json"]["aps"], {"content-available": 1})
 
 
 if __name__ == "__main__":

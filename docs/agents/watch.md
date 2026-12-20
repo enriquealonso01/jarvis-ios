@@ -104,8 +104,8 @@ snapshot).
 
 `server/push_bridge/`: `POST /bridge/register` takes an optional `watch_token`,
 every VoIP push also goes to the Watch (topic `com.enriquecodes.jarvis.watchkitapp.voip`),
-and `POST /bridge/call/ended` tells the Watch when the phone handled a call.
-The README's deploy step is the maintainer's to run.
+and `POST /bridge/call/ended` is acknowledged and pushes nothing (tokens are
+topic-bound, below). The README's deploy step is the maintainer's to run.
 
 ## Limits
 
@@ -127,14 +127,16 @@ The README's deploy step is the maintainer's to run.
   the Watch app for a `WKWatchConnectivityRefreshBackgroundTask`; the app
   holds the task for 5 seconds while the message arrives, then posts the
   notification and marks the task done. When the system delivers is its call.
-- watchOS suspends an app it has backgrounded, so a plain snapshot or a
-  `call/ended` push reaches the Watch only while its app is active or ringing.
-  The 30-second fetch runs while the Watch is showing.
-- APNs tokens are topic-bound, and the Watch's PushKit token belongs to the
-  `.voip` topic, so `call/ended` (sent on the plain bundle topic) is expected to
-  be refused for it. The Watch still stops ringing: it ends its ring from the
-  mirrored call state. Background alerts would need the Watch to register for
-  remote notifications as well and report a second token.
+- watchOS suspends an app it has backgrounded, so a plain snapshot or a mirrored
+  call state reaches the Watch only while its app is active or ringing. The
+  30-second fetch runs while the Watch is showing.
+- APNs tokens are topic-bound: the Watch's PushKit token belongs to its `.voip`
+  topic, so the bridge sends it VoIP pushes only and `call/ended` pushes nothing
+  (an alert to that token is a `BadDeviceToken`). The Watch's ring stops on the
+  call state the phone mirrors (`idle` or `failed` for its call, or a call
+  already up: answered on iPhone), and on its own after 45 seconds. A background
+  end while the Watch app is suspended would need the Watch to register for
+  remote notifications as well and report a second token; that is not built.
 - A real ring, audio, wrist haptics and the dictation keyboard's focus are
   verified on hardware, not by the test suite.
 

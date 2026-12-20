@@ -11,9 +11,10 @@ shows CallKit UI, and connects its WebRTC view to the voice gateway using
 the same flow as the Control Center orb.
 
 The Apple Watch app rings with the phone: the phone forwards the Watch's own PushKit
-token as `watch_token` on POST /register, every VoIP push goes to both devices (the
-Watch on its own topic), and POST /call/ended (app Bearer) tells the Watch to stop
-ringing when the phone answered, declined or hung up.
+token as `watch_token` on POST /register, and every VoIP push goes to both devices (the
+Watch on its own topic). The Watch's token belongs to that topic alone, so it is never
+sent an alert: POST /call/ended (app Bearer) is acknowledged and pushes nothing, and the
+Watch stops ringing from the call state the phone mirrors to it, or after its own timeout.
 
 APNs auth: .p8 key + key id + team id are read from the gateway secret scope
 at runtime (file /opt/jarvis-ios-bridge/apns.env, root-only). NEVER in git.
@@ -718,19 +719,17 @@ async def call(request: Request, x_bridge_sig: str = Header(default="")):
 
 @app.post("/call/ended")
 async def call_ended(request: Request):
-    """The phone says a call is over (answered or declined there, or hung up), so the Watch
-    stops ringing. App Bearer only: an agent never ends a call. A silent background push on
-    the Watch app's own topic (no alert, no sound): the Watch app reads `jarvis.kind == "call"`
-    and ends the CallKit call whose `call_id` it names."""
+    """The phone says a push-originated call is over (answered or declined there, or hung up).
+    App Bearer only: an agent never ends a call. Acknowledged, and nothing is pushed: the
+    Watch's token is a PushKit one, bound to its `.voip` topic, and APNs refuses it an alert
+    (BadDeviceToken). The Watch stops ringing from the call state the phone mirrors to it over
+    WatchConnectivity, or when its own ring times out."""
     _require_bearer(request)
     body = json.loads(await request.body() or b"{}")
     call_id = str(body.get("call_id") or "").strip()[:64]
     if not call_id:
-        raise HTTPException(status_code=422, detail="call_id required — the Watch ends only the call it names")
-    payload = {"aps": {"content-available": 1},
-               "jarvis": {"kind": "call", "event": "ended", "call_id": call_id}}
-    pushed = await asyncio.to_thread(_send_watch_silent, payload)
-    return {"ok": True, "pushed": pushed}
+        raise HTTPException(status_code=422, detail="call_id required")
+    return {"ok": True}
 
 
 @app.post("/schedule")
@@ -959,14 +958,6 @@ def _send_alert(payload: dict, collapse_id: str = "") -> bool:
     return _apns_alert_push(payload, cfg.get("ALERT_DEVICE_TOKEN", ""),
                             cfg.get("APNS_BUNDLE_ID", "com.enriquecodes.jarvis"), "LAST_ALERT_ERROR",
                             collapse_id=collapse_id)
-
-
-def _send_watch_silent(payload: dict) -> bool:
-    """A silent push to the Watch app (its own topic, no alert or sound, priority 5): the
-    phone's word that a call ended. Skipped, not failed, when no Watch registered."""
-    cfg = _load_env()
-    return _apns_alert_push(payload, cfg.get("WATCH_DEVICE_TOKEN", ""), WATCH_BUNDLE_ID,
-                            "LAST_WATCH_ERROR", priority="5", what="Watch")
 
 
 def _apns_alert_push(payload: dict, device_token: str, topic: str, error_key: str,
