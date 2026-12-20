@@ -297,8 +297,10 @@ enum WatchSendOutcome: Codable, Equatable, Sendable {
     }
 }
 
-/// A note recorded on the Watch, already words: its audio never leaves the Watch. The phone
-/// submits the transcript to `session`'s chat as the user's own message.
+/// A note taken on the Watch, already words. JARVIS records nothing: watchOS has no Speech
+/// framework, so the words come from the keyboard's dictation, which the system runs, and only
+/// text crosses to the phone. The phone submits the transcript to `session`'s chat as the
+/// user's own message.
 struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let transcript: String
@@ -332,24 +334,47 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// Notes the Watch wrote down while the iPhone was out of reach, oldest first. Each leaves as
-/// the phone takes it; a note the phone refuses is not kept, its reason is shown instead.
+/// the phone takes it. One the phone refuses stays, with the phone's sentence on it, until the
+/// owner takes it back: it is not sent again on its own.
 struct WatchVoiceNoteOutbox: Equatable {
     /// How many notes wait at most. A full outbox refuses a new note and says so, rather than
     /// dropping one the owner was told was kept.
     static let limit = 20
     private(set) var notes: [WatchVoiceNote] = []
+    /// Why the phone did not take a note, by its id.
+    private(set) var refusals: [String: String] = [:]
 
     var isFull: Bool { notes.count >= Self.limit }
+
+    /// What still goes out when the iPhone is in reach: the notes the phone did not refuse.
+    var unsent: [WatchVoiceNote] { notes.filter { refusals[$0.id] == nil } }
 
     /// Adds `note` unless the outbox is full. A note sent again replaces the one it repeats.
     mutating func enqueue(_ note: WatchVoiceNote) -> Bool {
         notes.removeAll { $0.id == note.id }
+        refusals[note.id] = nil
         guard notes.count < Self.limit else { return false }
         notes.append(note)
         return true
     }
 
-    mutating func remove(id: String) { notes.removeAll { $0.id == id } }
+    mutating func remove(id: String) {
+        notes.removeAll { $0.id == id }
+        refusals[id] = nil
+    }
+
+    /// The phone would not take the note: it waits here, and says why.
+    mutating func refuse(id: String, reason: String) {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        refusals[id] = reason
+    }
+
+    /// Takes a waiting note out for the owner, with the phone's sentence if it refused it.
+    mutating func take(id: String) -> (note: WatchVoiceNote, refusal: String?)? {
+        defer { remove(id: id) }
+        guard let note = notes.first(where: { $0.id == id }) else { return nil }
+        return (note, refusals[id])
+    }
 
     static func load(from url: URL) -> WatchVoiceNoteOutbox? {
         guard let data = try? Data(contentsOf: url) else { return nil }
@@ -362,7 +387,22 @@ struct WatchVoiceNoteOutbox: Equatable {
     }
 }
 
-extension WatchVoiceNoteOutbox: Codable {}
+extension WatchVoiceNoteOutbox: Codable {
+    private enum CodingKeys: String, CodingKey { case notes, refusals }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Tolerant: a file written before refusals were kept still gives its notes.
+        notes = (try? c.decode([WatchVoiceNote].self, forKey: .notes)) ?? []
+        refusals = (try? c.decode([String: String].self, forKey: .refusals)) ?? [:]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(refusals, forKey: .refusals)
+    }
+}
 
 // MARK: - Dates on the wire
 

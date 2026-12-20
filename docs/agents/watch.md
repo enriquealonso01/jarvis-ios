@@ -12,13 +12,29 @@ the call on its speaker. The call screen says so the first time.
 
 ## What the Watch does
 
-- **Home** lists the phone's sessions (title, profile, last line) beside a
-  microphone button. With no data it says "Open JARVIS on iPhone."
-- **Voice note.** Dictated on the Watch with the system keyboard (watchOS has
-  no Speech framework, so nothing is transcribed on the wrist) and sent as the
-  user's own message to the chat the home list marks; no new chat is started.
-  Out of reach it is kept in `WatchVoiceNoteOutbox` (oldest first, at most 20)
-  and sent when the iPhone is reachable again.
+- **Home** lists the phone's sessions (title, profile, last line) under a
+  big round microphone button. With no data it says "Open JARVIS on iPhone."
+- **Voice note.** Dictated on the Watch with the system keyboard and sent as
+  the user's own message to the chat the home list marks; no new chat is
+  started. Out of reach it is kept in `WatchVoiceNoteOutbox` (oldest first, at
+  most 20) and sent when the iPhone is reachable again. A note the phone
+  refuses stays in the outbox with the phone's one-line reason, and is not
+  sent again on its own; tapping it on the note screen takes it back into the
+  draft, where it can be changed, sent again or dropped.
+
+  **Why it dictates rather than records.** watchOS has no Speech framework:
+  Apple lists `SFSpeechRecognizer`, `requiresOnDeviceRecognition` and the
+  newer `SpeechAnalyzer` for iOS, iPadOS, Mac Catalyst, macOS, tvOS and
+  visionOS, never watchOS. `import Speech` does not compile for a watchOS
+  target, so there is no on-device recognition on the wrist and no
+  microphone use to describe: the Watch's `Info.plist` carries neither
+  `NSMicrophoneUsageDescription` nor `NSSpeechRecognitionUsageDescription`,
+  because JARVIS records nothing there. Only text crosses to the iPhone; what
+  the system keyboard does with spoken audio is Apple's dictation, not this
+  app's. The alternative (record on the Watch with AVFoundation and transcribe
+  on the iPhone with `requiresOnDeviceRecognition`, then delete) would make
+  audio leave the Watch, which the brief rules out; it is a product decision,
+  not a fix.
 - **Requests.** One list, newest first, of the JARVIS box's approvals and of
   agent-runtime requests (command, link, security finding) from every session,
   with the choices the phone's card shows. An arrival is a local notification

@@ -136,6 +136,23 @@ final class WatchWireTests: XCTestCase {
         WatchVoiceNote(id: id, transcript: id, session: session, createdAt: Self.date)
     }
 
+    func testANoteThePhoneRefusesStaysWaitingWithItsReasonAndIsNotSentAgainOnItsOwn() {
+        var outbox = WatchVoiceNoteOutbox()
+        outbox.enqueue(note("n1"))
+        outbox.enqueue(note("n2"))
+        outbox.refuse(id: "n1", reason: "JARVIS could not be reached.")
+        XCTAssertEqual(outbox.notes.map(\.id), ["n1", "n2"], "A refused note is kept, not dropped")
+        XCTAssertEqual(outbox.refusals["n1"], "JARVIS could not be reached.")
+        XCTAssertEqual(outbox.unsent.map(\.id), ["n2"], "The next flush sends the rest, and leaves it for the owner")
+        outbox.refuse(id: "gone", reason: "Late word about a note that left")
+        XCTAssertEqual(outbox.refusals["gone"], nil, "A refusal names a note still waiting")
+        let taken = outbox.take(id: "n1")
+        XCTAssertEqual(taken?.note.transcript, "n1")
+        XCTAssertEqual(taken?.refusal, "JARVIS could not be reached.", "The owner who takes it back sees why")
+        XCTAssertEqual(outbox.notes.map(\.id), ["n2"])
+        XCTAssertTrue(outbox.refusals.isEmpty, "Taking a note back forgets its refusal")
+    }
+
     func testTheOutboxKeepsNotesOldestFirstAndRefusesWhenFull() {
         var outbox = WatchVoiceNoteOutbox()
         for index in 0..<WatchVoiceNoteOutbox.limit { XCTAssertTrue(outbox.enqueue(note("n\(index)"))) }
@@ -149,8 +166,18 @@ final class WatchWireTests: XCTestCase {
         var outbox = WatchVoiceNoteOutbox()
         outbox.enqueue(note("n1"))
         outbox.enqueue(note("n2"))
+        outbox.refuse(id: "n1", reason: "JARVIS could not be reached.")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         outbox.save(to: url)
         XCTAssertEqual(WatchVoiceNoteOutbox.load(from: url), outbox)
+    }
+
+    func testAFileFromBeforeRefusalsWereKeptStillGivesItsNotes() throws {
+        let older = Data("""
+            {"notes":[{"id":"n1","transcript":"ship it","session":{"id":"tip","profile":"default","title":"Plan","preview":""},"createdAt":1794500000}]}
+            """.utf8)
+        let outbox = try JSONDecoder().decode(WatchVoiceNoteOutbox.self, from: older)
+        XCTAssertEqual(outbox.notes.map(\.id), ["n1"], "Notes kept by an earlier build still go out")
+        XCTAssertEqual(outbox.unsent.map(\.id), ["n1"])
     }
 }

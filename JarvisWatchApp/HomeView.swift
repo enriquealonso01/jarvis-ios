@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Watch's home: what became of the last send, a call the iPhone is on, what is waiting
-/// for an answer, the chats a note can go to, and the mic.
+/// for an answer, the big round mic, and the chats a note can go to.
 struct HomeView: View {
     private var model: WatchModel { WatchModel.shared }
 
@@ -31,6 +31,21 @@ struct HomeView: View {
                 }
             }
             Section {
+                Button { model.openNote() } label: {
+                    Image(systemName: "mic.fill")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Circle().fill(.tint))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Color.clear)
+                .opacity(model.selectedSession == nil ? 0.4 : 1)
+                .disabled(model.selectedSession == nil)
+                .accessibilityLabel(Text("Voice note"))
+            }
+            Section {
                 if model.isWaitingForPhone {
                     ProgressView()
                 } else if model.hasNoData {
@@ -44,15 +59,6 @@ struct HomeView: View {
             }
         }
         .navigationTitle(Text(verbatim: "JARVIS"))
-        .toolbar {
-            ToolbarItem(placement: .bottomBar) {
-                Button { model.openNote() } label: {
-                    Image(systemName: "mic.fill").imageScale(.large)
-                }
-                .accessibilityLabel(Text("Voice note"))
-                .disabled(model.selectedSession == nil)
-            }
-        }
     }
 }
 

@@ -58,9 +58,9 @@ final class WatchModel {
     /// The Watch's PushKit token, once APNs gave one.
     private(set) var pushToken: String?
     var stack: [Screen] = []
-    /// The note being written, kept here so a refused one stays when its screen closes.
+    /// The note being written, kept here so it survives its screen closing.
     var noteDraft = ""
-    /// Why the phone did not send the last note, in its words. Shown with the draft.
+    /// Why the phone did not send the note in the draft, in its words. Shown with it.
     var noteFailure: String?
     /// One line about what became of the last call, note or answer that did not go as hoped.
     var notice: String?
@@ -268,26 +268,36 @@ final class WatchModel {
         WKInterfaceDevice.current().play(.notification)
     }
 
-    /// What the phone said about a note the Watch wrote down. A refusal brings its words back:
-    /// the note returns to the draft, with the reason.
+    /// What the phone said about a note the Watch wrote down. A refusal keeps the note where it
+    /// waited, with the phone's sentence on it, until the owner takes it back or drops it.
     private func flushed(id: String, outcome: WatchSendOutcome) {
-        let note = outbox.notes.first { $0.id == id }
-        outbox.remove(id: id)
+        guard case .failed(let reason) = outcome else {
+            outbox.remove(id: id)
+            outbox.save(to: outboxURL)
+            return
+        }
+        outbox.refuse(id: id, reason: reason)
         outbox.save(to: outboxURL)
-        guard case .failed(let reason) = outcome else { return }
-        let refused = note?.transcript ?? ""
-        noteDraft = noteDraft.isEmpty ? refused : noteDraft + "\n\n" + refused
-        noteFailure = reason
         notice = reason
+        WKInterfaceDevice.current().play(.failure)
+    }
+
+    /// Takes a waiting note back into the draft, where it can be changed, sent again or dropped.
+    func editHeldNote(_ id: String) {
+        guard let taken = outbox.take(id: id) else { return }
+        outbox.save(to: outboxURL)
+        noteDraft = taken.note.transcript
+        noteFailure = taken.refusal
+        WKInterfaceDevice.current().play(.click)
     }
 
     private func sendHeldNotes() async {
-        while let note = outbox.notes.first, isReachable {
+        // A note the phone refused waits for the owner; the rest go, oldest first.
+        for note in outbox.unsent {
+            guard isReachable else { return }
             do {
                 let reply: WatchMessage? = try await link.send(.voiceNote(note))
-                let outcome = Self.sentOutcome(reply)
-                flushed(id: note.id, outcome: outcome)
-                if case .failed = outcome { return }
+                flushed(id: note.id, outcome: Self.sentOutcome(reply))
             } catch {
                 // Out of reach again: the rest stay kept.
                 return

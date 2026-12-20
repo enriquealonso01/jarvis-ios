@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// A voice note, written with the Watch's own dictation. The words go to the marked chat
-/// through the iPhone; no audio leaves the Watch.
+/// A voice note, dictated with the Watch's own keyboard. watchOS has no Speech framework, so
+/// JARVIS records nothing: the system's dictation turns speech into words, and only those words
+/// go to the marked chat, through the iPhone. Below the draft wait the notes the iPhone could
+/// not take yet, each with the phone's reason when it refused one.
 struct NoteView: View {
     @FocusState private var writing: Bool
 
@@ -41,6 +43,16 @@ struct NoteView: View {
                         Text(model.outbox.notes.count.formatted(.number)).foregroundStyle(.secondary)
                     }
                     .font(.caption)
+                    ForEach(model.outbox.notes) { note in
+                        Button { model.editHeldNote(note.id) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(note.transcript).lineLimit(2)
+                                if let reason = model.outbox.refusals[note.id] {
+                                    Text(reason).font(.caption2).foregroundStyle(.yellow).lineLimit(2)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

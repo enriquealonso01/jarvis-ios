@@ -20,8 +20,6 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>JARVIS uses the microphone when you dictate a note.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>voip</string>
