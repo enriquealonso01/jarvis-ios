@@ -142,16 +142,15 @@ final class PhoneWatchLinkTests: XCTestCase {
             request.url?.path == "/api/sessions" ? .json(200, page) : nil
         }
         let api = BoxAPI(snapshot: try JarvisApprovals.snapshot(from: listing))
-        let store = makeStore(api)
-        await store.refresh()
-        let link = PhoneWatchLink(link: nil, makeClient: { BotClient(http: connection) }, approvals: store, calls: idleCalls())
+        // The store has not read: no page has the box open. The snapshot reads it itself.
+        let link = PhoneWatchLink(link: nil, makeClient: { BotClient(http: connection) }, approvals: makeStore(api), calls: idleCalls())
 
         let snapshot = await link.makeSnapshot()
         XCTAssertTrue(snapshot.signedIn)
         XCTAssertEqual(snapshot.sessions.map(\.id), ["tip"])
         XCTAssertEqual(snapshot.sessions.first?.profile, "default")
         XCTAssertEqual(snapshot.requests.map(\.id), ["box:A-1", "run:s-7:r-1"],
-                       "One list, newest first, from the box and from a chat nobody has open")
+                       "One list, newest first, from the box and from a chat nobody has open, with no page open on either")
         let box = try XCTUnwrap(snapshot.requests.first)
         XCTAssertEqual(box.kind, .approval)
         XCTAssertEqual(box.title, "Free product from dead channel @jamie_fry")

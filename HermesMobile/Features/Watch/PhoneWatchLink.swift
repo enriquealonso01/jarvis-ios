@@ -168,6 +168,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     /// asked leaves the snapshot short, never "signed out": that is about the phone.
     func makeSnapshot() async -> WatchSnapshot {
         var snapshot = WatchSnapshot(signedIn: true, call: calls.watchCallState)
+        // The box is read alongside the host, and always before the merge: a JARVIS-box approval
+        // reaches the Watch while no page has the store open.
+        async let box: Void = approvals.refresh(force: false)
         if let client = makeClient() {
             defer { client.close() }
             do {
@@ -180,6 +183,7 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         } else {
             snapshot.signedIn = false
         }
+        _ = await box
         snapshot.requests = WatchRequestsStore.newestFirst(approvals.pending.map(Self.boxRequest) + watcher.requests)
         return snapshot
     }
