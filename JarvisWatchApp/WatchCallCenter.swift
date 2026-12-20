@@ -135,7 +135,7 @@ final class WatchCallCenter {
 
     /// CallKit's answer: the Watch's call is taken, and the phone is asked to take the same
     /// answer action its own screen drives.
-    private func answered(uuid: UUID) {
+    fileprivate func answered(uuid: UUID) {
         guard let call = tracked, call.uuid == uuid, !call.answeredHere else { return }
         ringTask?.cancel()
         ringTask = nil
