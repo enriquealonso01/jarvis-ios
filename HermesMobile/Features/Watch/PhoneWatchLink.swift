@@ -310,9 +310,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     }
 }
 
-// MARK: - WCSessionDelegate
+// MARK: - WCSessionDelegate (the conformance is on the class)
 
-extension PhoneWatchLink: WCSessionDelegate {
+extension PhoneWatchLink {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
                              error: (any Error)?) {}
 
