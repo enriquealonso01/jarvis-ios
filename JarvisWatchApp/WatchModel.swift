@@ -207,7 +207,8 @@ final class WatchModel {
         if !quietly { WKInterfaceDevice.current().play(.click) }
     }
 
-    /// One tap on the mic: the note screen, with dictation ready.
+    /// One tap on the mic: the note screen with its field focused. Nothing is recorded here;
+    /// the keyboard's own dictation is the owner's to start.
     func openNote() {
         guard selectedSession != nil else { return }
         WKInterfaceDevice.current().play(.start)
