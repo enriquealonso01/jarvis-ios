@@ -84,18 +84,6 @@ struct WatchCallState: Codable, Equatable, Sendable {
     var isEnded: Bool { callID == nil || state == "idle" || state.hasPrefix("failed") }
 }
 
-/// The bridge's pushes as the Watch reads them.
-enum WatchCallPush {
-    /// The `call_id` of the push `POST /bridge/call/ended` sends:
-    /// `{"aps": {"content-available": 1}, "jarvis": {"kind": "call", "event": "ended", "call_id": …}}`.
-    /// Nil for any other push.
-    static func endedCallID(_ userInfo: [AnyHashable: Any]) -> String? {
-        let jarvis = userInfo["jarvis"] as? [String: Any]
-        guard jarvis?["kind"] as? String == "call", jarvis?["event"] as? String == "ended" else { return nil }
-        return (jarvis?["call_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-    }
-}
-
 /// What a re-delivered call push means for a Watch that may already know that call. APNs is
 /// at-least-once and the bridge retries, so the same `call_id` can arrive while it is ringing,
 /// and after it ended. These are the phone's `CallManager` rules, without CallKit.

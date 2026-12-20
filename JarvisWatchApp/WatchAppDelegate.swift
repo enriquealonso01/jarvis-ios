@@ -2,22 +2,13 @@ import UserNotifications
 import WatchKit
 
 /// The app's one WatchKit delegate, as the phone's `PushAppDelegate`. PushKit and CallKit start
-/// here; the bridge's `call/ended` push and notification taps are handed to the model.
+/// here; notification taps are handed to the model.
 final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
         // Set before launch finishes, or the tap that cold-started the app is lost.
         UNUserNotificationCenter.current().delegate = self
         WatchCallCenter.shared.start()
         WatchModel.shared.start()
-    }
-
-    /// The bridge's silent push: the phone answered or declined, so a ring for that call stops.
-    func didReceiveRemoteNotification(_ userInfo: [AnyHashable: Any],
-                                      fetchCompletionHandler completionHandler: @escaping (WKBackgroundFetchResult) -> Void) {
-        if let endedCallID = WatchCallPush.endedCallID(userInfo) {
-            WatchCallCenter.shared.callEndedPush(callID: endedCallID)
-        }
-        completionHandler(.noData)
     }
 
     /// watchOS wakes the app in the background when the iPhone sends while nothing is showing:

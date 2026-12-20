@@ -92,15 +92,6 @@ final class WatchWireTests: XCTestCase {
         XCTAssertNil(WatchRequestID.runtime("box:A-1"))
     }
 
-    func testTheEndedPushIsReadFromTheBridgePayload() {
-        func push(_ jarvis: [String: Any]) -> [AnyHashable: Any] {
-            ["aps": ["content-available": 1] as [String: Any], "jarvis": jarvis]
-        }
-        XCTAssertEqual(WatchCallPush.endedCallID(push(["kind": "call", "event": "ended", "call_id": "c-9"])), "c-9")
-        XCTAssertNil(WatchCallPush.endedCallID(push(["kind": "call", "event": "ended", "call_id": ""])))
-        XCTAssertNil(WatchCallPush.endedCallID(push(["kind": "request", "id": "box:A-1"])), "Only the call's end is the Watch's to read")
-    }
-
     func testAMirrorSaysWhetherTheCallIsUpOrOver() {
         func state(_ id: String?, _ state: String) -> WatchCallState {
             WatchCallState(callID: id, state: state, muted: false, transcript: nil)

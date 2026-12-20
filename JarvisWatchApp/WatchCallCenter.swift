@@ -208,17 +208,6 @@ final class WatchCallCenter {
         }
     }
 
-    /// The bridge's `call/ended` push: the phone answered or declined, so the ring stops. A
-    /// push that comes before its ring, or after, keeps that call from ringing. Whether the
-    /// iPhone answered shows with the phone's next mirror.
-    func callEndedPush(callID: String) {
-        guard let call = tracked, call.id == callID else {
-            redelivery.rememberEnded(callID)
-            return
-        }
-        end(callID: callID, reason: call.isAnswered ? .remoteEnded : .declinedElsewhere)
-    }
-
     /// The phone did not take the Watch's answer: it is on another call, or done with this one.
     func phoneDeclinedAnswer(callID: String) {
         guard let call = tracked, call.id == callID else { return }
