@@ -25,18 +25,32 @@ the call on its speaker. The call screen says so the first time.
   moment, so `WatchModel` retries every 50 ms for two seconds and again
   whenever the screen appears; the field is there for typing either way, and
   the marked chat is kept across launches so the screen knows where the note
-  goes before the phone's first snapshot. The confirm screen shows the words
-  (editable), "To: <session title>", Send and Cancel. Send goes through the
-  phone, and the screen says how it went: **Sending…** until the phone answers
-  (Send does nothing meanwhile: no dead tap); **Sent.** for a second with a
+  goes before the phone's first snapshot. A request that comes while the
+  note screen already shows (the Action button, a widget tap) dictates
+  again: every ask carries a number (`WatchDictationRequest.ask()`,
+  exposed as `WatchModel.noteRequest`) and the screen presents when it
+  changes, since its `onAppear` cannot fire twice for a path that did
+  not change; while the microphone is already open, a request changes
+  nothing, and while the note on screen is with the phone (**Sending…**)
+  it waits for the phone's answer, which the screen is there to show: a
+  new draft would take that answer itself. The confirm screen is a
+  scrolling screen on the brand, not a list: obsidian (#070E14), "To:
+  <session title>" as its own caption line, the words in an editable
+  box, a large Send in the accent (Jarvis Cyan) and a Cancel row; it
+  follows Dynamic Type, animates nothing under Reduce Motion, and tells
+  VoiceOver each result as it shows. Send goes through the phone, and the
+  screen says how it went:
+  **Sending…** until the phone answers, with the words still on screen
+  and no Send to tap (no dead tap); **Sent.** for a second with a
   haptic, then back to Home; iPhone out of reach: the note waits in
-  `WatchVoiceNoteOutbox` (oldest first, at most 20) and the screen says so;
-  a refusal keeps the words with the phone's one-line reason and Send live.
-  Nothing dictated, or Cancel, returns to Home with no draft. Held notes go
-  out when the iPhone is reachable again; one the phone refused is not sent
-  again on its own, and tapping it on Home takes it back into the draft. The
-  note is sent as the user's own message to the chat Home marks; no new chat
-  is started. `WatchNoteFlow` is the pure state machine, tested on the phone.
+  `WatchVoiceNoteOutbox` (oldest first, at most 20) and the screen says
+  so; a refusal keeps the words with the phone's one-line reason and
+  Send live. Nothing dictated, or Cancel, returns to Home with no
+  draft. Held notes go out when the iPhone is reachable again; one the
+  phone refused is not sent again on its own, and tapping it on Home
+  takes it back into the draft. The note is sent as the user's own
+  message to the chat Home marks; no new chat is started.
+  `WatchNoteFlow` is the pure state machine, tested on the phone.
 
   **It is the system dictation, the only voice input watchOS offers.** The
   watchOS SDK has no Speech module to import: a Watch target that tries fails
@@ -76,16 +90,24 @@ the call on its speaker. The call screen says so the first time.
 - **Settings. Sleep-aware JARVIS.** Off by default, and while it is off
   nothing is read from HealthKit. Turning it on asks to read sleep analysis
   and heart-rate variability once (`NSHealthShareUsageDescription`; the
-  entitlement is on the Watch app only, not the extension). The first time
-  each day the app is active after four in the morning, `WatchSleepReader`
-  sums last night's sleep stages (six the evening before until one in the
-  afternoon) and the night's mean HRV (SDNN, ms) on the wrist, and
-  `WatchReadiness.derive` turns them into one word: `recover` under 6 hours,
-  HRV under 40 or little deep and REM sleep; `rested` from 7.5 hours with a
-  good share of it and HRV of 60 or more; `normal` between; under 3 hours
-  `unknown`, and nothing changes. The word goes to the phone as
-  `readiness`, pending until the phone acknowledges it; Settings shows
-  "Today: <word>". No sample leaves the Watch and the phone keeps nothing.
+  entitlement is on the Watch app only, not the extension). Once a day,
+  the first time the app is active once the night is plausibly over,
+  `WatchSleepReader` sums last night's sleep stages (six the evening
+  before until one in the afternoon) and the night's mean HRV (SDNN, ms)
+  on the wrist, and `WatchReadiness.derive` turns them into one word:
+  `recover` under 6 hours, HRV under 40 or little deep and REM sleep;
+  `rested` from 7.5 hours with a good share of it and HRV of 60 or more;
+  `normal` between; under 3 hours `unknown`, and nothing changes.
+  "Plausibly over" is `WatchReadiness.nightIsFinished`: at least four
+  in the morning (asked of the clock before anything is asked of
+  HealthKit), and either nothing was recorded or five hours have passed
+  since the night's first sleep and its last sleep ended a quarter of an
+  hour ago. Until then the read is not spent, so a glance at five after
+  four hours asleep does not fix the day's word as `recover`; the next
+  open after a finished night reads it. The word goes to the phone as
+  `readiness`, stamped with the day it was read for, pending until the
+  phone acknowledges it; Settings shows "Today: <word>". No sample leaves
+  the Watch and the phone keeps nothing.
 - **Requests.** One list, newest first, of the JARVIS box's approvals and of
   agent-runtime requests (command, link, security finding) from every session,
   with the choices the phone's card shows. An arrival is a local notification
@@ -103,9 +125,13 @@ the call on its speaker. The call screen says so the first time.
 phone; `snapshot`, `voiceNoteResult`, `answerResult`, `callState` and
 `readinessResult` come back. A message the receiver does not know decodes to
 nil and is dropped, so either side can be updated first (a known `readiness`
-with an unknown word decodes as `unknown`). `WatchRequestsStore`,
-`WatchVoiceNoteOutbox`, `WatchNoteFlow`, `WatchReadiness` and
-`WatchWidgetStatus` are shared pure types with tests on the phone.
+with an unknown word decodes as `unknown`). `readiness` carries the word
+(`state`) and the day it was read for (`day`, as `WatchReadiness.dayKey`
+writes it: a calendar date counted from four in the morning); a word from
+a Watch on an older build has no `day` and reads without one.
+`WatchRequestsStore`, `WatchVoiceNoteOutbox`, `WatchNoteFlow`,
+`WatchReadiness` and `WatchWidgetStatus` are shared pure types with tests on
+the phone.
 
 ## The relay on the phone
 
@@ -152,21 +178,28 @@ snapshot).
   tick until the phone answers one carrying it, so a token that arrives out of
   reach does not wait for the next launch. The phone forwards it in
   `POST /bridge/register` as `watch_token`.
-- **Readiness.** `PhoneWatchLink` forwards the Watch's word as
-  `POST /bridge/watch/state` (`JarvisCallEndpoints.bridgeRequest`, so Debug
-  builds use the QA bridge) and answers `readinessResult(sent:)` with what the
-  bridge said; `unknown` is acknowledged without reaching the bridge. The
-  word is sent again when the iPhone is back in reach until it was taken.
+- **Readiness.** A word is today's context only on the day it was read
+  for, and all three sides keep it so: the Watch keeps a pending word only
+  on its own day and drops it on the next; `PhoneWatchLink` forwards a word
+  as `POST /bridge/watch/state` (`JarvisCallEndpoints.bridgeRequest`, so
+  Debug builds use the QA bridge) only when its `day` is today's by the
+  same `WatchReadiness.dayKey`, and the bridge refuses any other day.
+  One that is not today's is acknowledged all the same
+  (`readinessResult(sent: true)`, as `unknown` is) so the Watch stops
+  asking: retrying could never make an old word today's. The word is sent
+  again when the iPhone is back in reach until it was taken, while its day
+  lasts.
 
 ## The bridge
 
 `server/push_bridge/`: `POST /bridge/register` takes an optional `watch_token`,
 every VoIP push also goes to the Watch (topic `com.enriquecodes.jarvis.watchkitapp.voip`),
 `POST /bridge/call/ended` is acknowledged and pushes nothing (tokens are
-topic-bound, below), and `POST /bridge/watch/state` (app Bearer only) keeps the
-Watch's latest sleep word, which `GET /bridge/watch/state` hands an agent as
-`context_line`, empty once its morning has passed. The README's deploy step is
-the maintainer's to run.
+topic-bound, below), and `POST /bridge/watch/state` (app Bearer only) keeps
+the Watch's latest sleep word with the day it was read for, refusing a word
+from another day or without one (422), which `GET /bridge/watch/state` hands
+an agent as `context_line`, empty once that day has passed. The README's
+deploy step is the maintainer's to run.
 
 ## Limits
 
@@ -201,8 +234,14 @@ the maintainer's to run.
 - A real ring, audio, wrist haptics and the dictation controller's opening are
   verified on hardware, not by the test suite.
 - The sleep word is read only while the Watch app is active: there is no
-  background refresh, so a Watch that is never opened says nothing, and a
-  glance at four in the morning reads the night so far.
+  background refresh, so a Watch that is never opened says nothing.
+  Whether the night is over is a clock rule
+  (`WatchReadiness.nightIsFinished`), not a sign that the owner is awake:
+  five hours in, a long stage can leave the last sample more than a quarter
+  of an hour behind and the night so far is read. The bridge takes a word
+  for today's by its own clock, so a Watch in another time zone than the
+  box's has its word refused for the hours the two disagree, and dropped
+  when its day ends.
 - The Action button's control needs watchOS 26; on watchOS 11 the Action
   button has no JARVIS control and the widget is the extension's only offering.
 - The App Group `group.com.enriquecodes.jarvis$(APP_IDENTIFIER_SUFFIX)` is
@@ -218,8 +257,9 @@ the maintainer's to run.
 Phone side, in `HermesMobileTests`: `WatchWireTests`,
 `WatchRequestsStoreTests`, `AllSessionsRequestWatcherTests`,
 `CallManagerWatchTests`, `PhoneWatchLinkTests`, `WatchNoteFlowTests` (the
-dictation retry, the confirm screen's states, the Action button guard),
-`WatchReadinessTests` (the rule from a night's stages) and
+dictation retry, an ask while the screen is up or the microphone open, the
+confirm screen's states, the Action button guard), `WatchReadinessTests`
+(the rule from a night's stages, and when the day's read is spent) and
 `WatchWidgetStatusTests` (the counts and where a tap lands). They stand in for
 `WCSession` and never reach the bridge or CallKit. Do not send a
 `hello(watchToken:)` or call `registerWatchToken` in a test: both write the
