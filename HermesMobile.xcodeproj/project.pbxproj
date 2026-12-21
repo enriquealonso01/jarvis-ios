@@ -683,6 +683,9 @@
 		DEC000000000000000000030 /* WatchCallCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000021 /* WatchCallCenter.swift */; };
 		DEC000000000000000000031 /* WatchWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000005 /* WatchWire.swift */; };
 		DEC000000000000000000032 /* WatchRequestsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000006 /* WatchRequestsStore.swift */; };
+		DEC000000000000000000036 /* WatchSleepReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000039 /* WatchSleepReader.swift */; };
+		DEC000000000000000000037 /* WatchControlIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000003A /* WatchControlIntent.swift */; };
+		DEC000000000000000000038 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000003B /* SettingsView.swift */; };
 		DEC000000000000000000033 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000022 /* Assets.xcassets */; };
 		DEC000000000000000000034 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000023 /* Localizable.xcstrings */; };
 		DEC000000000000000000035 /* JarvisWatchApp.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000000C /* JarvisWatchApp.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -1436,6 +1439,9 @@
 		DEC000000000000000000022 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		DEC000000000000000000024 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
 		DEC000000000000000000025 /* JarvisWatchApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Resources/JarvisWatchApp.entitlements; sourceTree = "<group>"; };
+		DEC000000000000000000039 /* WatchSleepReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSleepReader.swift; sourceTree = "<group>"; };
+		DEC00000000000000000003A /* WatchControlIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchControlIntent.swift; sourceTree = "<group>"; };
+		DEC00000000000000000003B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		DEC000000000000000000023 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		DEC00000000000000000000C /* JarvisWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JarvisWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -2501,6 +2507,9 @@
 				DEC000000000000000000023 /* Localizable.xcstrings */,
 				DEC000000000000000000024 /* Info.plist */,
 				DEC000000000000000000025 /* JarvisWatchApp.entitlements */,
+				DEC000000000000000000039 /* WatchSleepReader.swift */,
+				DEC00000000000000000003A /* WatchControlIntent.swift */,
+				DEC00000000000000000003B /* SettingsView.swift */,
 			);
 			path = JarvisWatchApp;
 			sourceTree = "<group>";
@@ -3462,6 +3471,9 @@
 				D1A70000000000000000013 /* WatchReadiness.swift in Sources */,
 				D1A70000000000000000014 /* WatchNoteFlow.swift in Sources */,
 				D1A70000000000000000015 /* WatchWidgetStatus.swift in Sources */,
+				DEC000000000000000000036 /* WatchSleepReader.swift in Sources */,
+				DEC000000000000000000037 /* WatchControlIntent.swift in Sources */,
+				DEC000000000000000000038 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

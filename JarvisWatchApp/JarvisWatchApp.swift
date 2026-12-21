@@ -30,11 +30,13 @@ struct RootView: View {
                             case .request(let id): RequestView(requestID: id)
                             case .note: NoteView()
                             case .call: CallView()
+                            case .settings: SettingsView()
                             }
                         }
                 }
             }
         }
+        .onOpenURL { url in model.open(WatchDeepLink(url: url)) }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {
             case .active: model.becameActive()
