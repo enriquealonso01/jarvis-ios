@@ -688,6 +688,12 @@
 		DEC000000000000000000035 /* JarvisWatchApp.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000000C /* JarvisWatchApp.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D1A7000000000000000000B /* WatchCallWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000A /* WatchCallWire.swift */; };
 		D1A7000000000000000000C /* WatchCallWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000A /* WatchCallWire.swift */; };
+		D1A70000000000000000010 /* WatchReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000D /* WatchReadiness.swift */; };
+		D1A70000000000000000011 /* WatchNoteFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000E /* WatchNoteFlow.swift */; };
+		D1A70000000000000000012 /* WatchWidgetStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000F /* WatchWidgetStatus.swift */; };
+		D1A70000000000000000013 /* WatchReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000D /* WatchReadiness.swift */; };
+		D1A70000000000000000014 /* WatchNoteFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000E /* WatchNoteFlow.swift */; };
+		D1A70000000000000000015 /* WatchWidgetStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000F /* WatchWidgetStatus.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1408,6 +1414,9 @@
 		D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcher.swift; sourceTree = "<group>"; };
 		D1A7000000000000000008 /* PhoneWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLink.swift; sourceTree = "<group>"; };
 		D1A7000000000000000000A /* WatchCallWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCallWire.swift; sourceTree = "<group>"; };
+		D1A7000000000000000000D /* WatchReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchReadiness.swift; sourceTree = "<group>"; };
+		D1A7000000000000000000E /* WatchNoteFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchNoteFlow.swift; sourceTree = "<group>"; };
+		D1A7000000000000000000F /* WatchWidgetStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWidgetStatus.swift; sourceTree = "<group>"; };
 		DEC000000000000000000001 /* WatchWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWireTests.swift; sourceTree = "<group>"; };
 		DEC000000000000000000003 /* WatchRequestsStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRequestsStoreTests.swift; sourceTree = "<group>"; };
 		DEC000000000000000000005 /* AllSessionsRequestWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllSessionsRequestWatcherTests.swift; sourceTree = "<group>"; };
@@ -2467,6 +2476,9 @@
 				D1A7000000000000000007 /* AllSessionsRequestWatcher.swift */,
 				D1A7000000000000000008 /* PhoneWatchLink.swift */,
 				D1A7000000000000000000A /* WatchCallWire.swift */,
+				D1A7000000000000000000D /* WatchReadiness.swift */,
+				D1A7000000000000000000E /* WatchNoteFlow.swift */,
+				D1A7000000000000000000F /* WatchWidgetStatus.swift */,
 			);
 			path = Watch;
 			sourceTree = "<group>";
@@ -2773,6 +2785,9 @@
 				D1A7000000000000000003 /* AllSessionsRequestWatcher.swift in Sources */,
 				D1A7000000000000000004 /* PhoneWatchLink.swift in Sources */,
 				D1A7000000000000000000B /* WatchCallWire.swift in Sources */,
+				D1A70000000000000000010 /* WatchReadiness.swift in Sources */,
+				D1A70000000000000000011 /* WatchNoteFlow.swift in Sources */,
+				D1A70000000000000000012 /* WatchWidgetStatus.swift in Sources */,
 				32CA4E46391C2E69D2A69331 /* JarvisApprovalsView.swift in Sources */,
 				FEDCF4F9529FC3E49C78F5A4 /* JarvisApprovalCard.swift in Sources */,
 				A12F1EC764CDF3FDAE543ECF /* ChatPDFExport.swift in Sources */,
@@ -3444,6 +3459,9 @@
 				DEC000000000000000000031 /* WatchWire.swift in Sources */,
 				D1A7000000000000000000C /* WatchCallWire.swift in Sources */,
 				DEC000000000000000000032 /* WatchRequestsStore.swift in Sources */,
+				D1A70000000000000000013 /* WatchReadiness.swift in Sources */,
+				D1A70000000000000000014 /* WatchNoteFlow.swift in Sources */,
+				D1A70000000000000000015 /* WatchWidgetStatus.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

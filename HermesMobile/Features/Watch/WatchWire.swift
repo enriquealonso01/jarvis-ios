@@ -14,18 +14,22 @@ enum WatchMessage: Equatable, Sendable {
     case voiceNote(WatchVoiceNote)
     case answer(requestID: String, choiceID: String)
     case call(WatchCallEvent)
+    /// The Watch's word on how the owner slept (`WatchReadiness`), for the phone to hand to the bridge.
+    case readiness(WatchReadiness)
 
     // The phone answers.
     case snapshot(WatchSnapshot)
     case voiceNoteResult(id: String, outcome: WatchSendOutcome)
     case answerResult(requestID: String, choiceID: String, outcome: WatchAnswerOutcome)
     case callState(WatchCallState)
+    /// Whether the phone handed the Watch's readiness word to the bridge.
+    case readinessResult(sent: Bool)
 }
 
 extension WatchMessage: Codable {
     private enum CodingKeys: String, CodingKey {
         case type, watchToken, note = "voiceNote", requestID, choiceID, call, snapshot, noteID
-        case outcome, answerOutcome, callState
+        case outcome, answerOutcome, callState, state, sent
     }
 
     func encode(to encoder: Encoder) throws {
@@ -61,6 +65,12 @@ extension WatchMessage: Codable {
         case .callState(let state):
             try container.encode("callState", forKey: .type)
             try container.encode(state, forKey: .callState)
+        case .readiness(let readiness):
+            try container.encode("readiness", forKey: .type)
+            try container.encode(readiness.rawValue, forKey: .state)
+        case .readinessResult(let sent):
+            try container.encode("readinessResult", forKey: .type)
+            try container.encode(sent, forKey: .sent)
         }
     }
 
@@ -89,6 +99,11 @@ extension WatchMessage: Codable {
                                  outcome: try container.decode(WatchAnswerOutcome.self, forKey: .answerOutcome))
         case "callState":
             self = .callState(try container.decode(WatchCallState.self, forKey: .callState))
+        case "readiness":
+            // A word this build does not know is nothing to say, not a message to drop.
+            self = .readiness(WatchReadiness(rawValue: try container.decode(String.self, forKey: .state)) ?? .unknown)
+        case "readinessResult":
+            self = .readinessResult(sent: try container.decode(Bool.self, forKey: .sent))
         default:
             // A message this build does not know: nothing to do with it.
             throw DecodingError.dataCorruptedError(forKey: CodingKeys.type, in: container,

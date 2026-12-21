@@ -1,0 +1,56 @@
+import Foundation
+
+/// The Watch's word on how the owner slept. Read from HealthKit on the wrist each morning, once
+/// the owner turns "Sleep-aware JARVIS" on, and sent to the phone as this word alone: no sample
+/// leaves the Watch, and the phone keeps nothing of it either. The phone hands the word to the
+/// bridge, where an agent reads it as context.
+enum WatchReadiness: String, Codable, Equatable, Sendable {
+    case rested
+    case normal
+    case recover
+    /// Nothing was recorded for the night, or the feature is off. Nothing is said or sent.
+    case unknown
+}
+
+/// One night's sleep as HealthKit recorded it, already summed. Foundation only, so the rule below
+/// is covered by the phone's tests.
+struct WatchSleepNight: Equatable, Sendable {
+    /// Every stage of sleep in the night.
+    var asleep: TimeInterval
+    /// The deep and REM part of it, which restores most.
+    var restorative: TimeInterval
+    /// The night's average heart-rate variability (SDNN) in milliseconds; nil when none was recorded.
+    var hrv: Double?
+
+    static let none = WatchSleepNight(asleep: 0, restorative: 0, hrv: nil)
+
+    /// The part of the night that was deep or REM, 0 to 1.
+    var restorativeShare: Double { asleep > 0 ? restorative / asleep : 0 }
+}
+
+extension WatchReadiness {
+    /// The rule that turns a night into a word. It is a starting point in hours and milliseconds,
+    /// not Apple's own score: too little sleep, a low HRV or little deep and REM sleep is a day to
+    /// recover; a long night with a good share of it is resting; the rest is a normal day. Too
+    /// little to say anything is unknown, and nothing changes.
+    static func derive(from night: WatchSleepNight) -> WatchReadiness {
+        let hours = night.asleep / 3600
+        guard hours >= 3 else { return .unknown }
+        if hours < 6 { return .recover }
+        if let hrv = night.hrv, hrv < 40 { return .recover }
+        if night.restorativeShare < 0.2 { return .recover }
+        if hours >= 7.5, night.restorativeShare >= 0.35, night.hrv.map({ $0 >= 60 }) ?? true {
+            return .rested
+        }
+        return .normal
+    }
+
+    /// The day a morning's read belongs to, kept so one is read a day: the calendar date counted
+    /// from four in the morning, so a glance at two does not have a half-finished night read and
+    /// the real one skipped.
+    static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
+        let shifted = calendar.date(byAdding: .hour, value: -4, to: date) ?? date
+        let parts = calendar.dateComponents([.year, .month, .day], from: shifted)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+}
