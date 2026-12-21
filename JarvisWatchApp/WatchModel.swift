@@ -21,7 +21,7 @@ enum Screen: Hashable {
 @MainActor @Observable
 final class WatchModel {
     static let shared = WatchModel(link: WatchPhoneLink(session: WCSession.isSupported() ? WCSession.default : nil),
-                                   defaults: .standard)
+                                   defaults: .standard, sleep: WatchSleepReader())
 
     /// How often the Watch asks the phone for its snapshot while it is showing. The phone pushes
     /// a change only while iOS runs it (the foreground, or a call), so an asked-for read is
@@ -92,7 +92,7 @@ final class WatchModel {
     /// Today's word once read, until the phone says the bridge took it.
     @ObservationIgnored private var pendingReadiness: WatchReadiness?
 
-    init(link: WatchPhoneLink, defaults: UserDefaults, sleep: WatchSleepReader = WatchSleepReader()) {
+    init(link: WatchPhoneLink, defaults: UserDefaults, sleep: WatchSleepReader) {
         self.link = link
         self.defaults = defaults
         self.sleep = sleep
