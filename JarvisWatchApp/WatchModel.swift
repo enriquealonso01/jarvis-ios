@@ -80,6 +80,10 @@ final class WatchModel {
     var stack: [Screen] = []
     /// The note on its confirm screen: its words, and what became of a send.
     var noteFlow = WatchNoteFlow()
+    /// The number of the latest ask for the note screen (`openNote`). The screen watches it: a
+    /// request that comes while it already shows does not make it appear again, so nothing else
+    /// tells it to dictate.
+    private(set) var noteRequest = 0
     /// One line about what became of the last call or answer that did not go as hoped.
     var notice: String?
     /// "Sleep-aware JARVIS" is on: each morning the Watch reads last night's sleep. Off by
@@ -309,14 +313,22 @@ final class WatchModel {
         if !quietly { WKInterfaceDevice.current().play(.click) }
     }
 
-    /// Opens the note screen, which dictates at once. A chat has to be marked for it: false,
-    /// and nothing opens, when none is.
+    /// Opens the note screen, which dictates at once, and says so with `noteRequest`: the
+    /// Action button or the widget asks for a note while the screen already shows too. A chat
+    /// has to be marked for it: false, and nothing opens, when none is.
     @discardableResult
     func openNote() -> Bool {
         guard selectedSession != nil else { return false }
+        // A note is with the phone from this screen: the screen is that note's already, and its
+        // answer is what it is showing. A new draft would take the answer too (sent: the screen
+        // closes on the new words; refused: they are shown its reason), so the request waits.
+        guard noteFlow.phase != .sending else { return true }
+        // The microphone is already open over this screen: the request is answered, and a new
+        // dictation would cut off the words being spoken.
+        guard let ask = dictation.ask() else { return true }
         WKInterfaceDevice.current().play(.start)
         noteFlow = WatchNoteFlow()
-        dictation.ask()
+        noteRequest = ask
         pushNoteScreen()
         return true
     }
@@ -338,10 +350,11 @@ final class WatchModel {
         stack.append(.note)
     }
 
-    /// The note screen is up: its dictation is presented now, or as soon as there is an interface
-    /// controller to present from. A cold launch (the Action button, a widget's tap) has none
-    /// for a moment, so the try is repeated on later turns of the main run loop, and the screen
-    /// asks again whenever it appears. The tap is never dropped.
+    /// The note screen is up, or was asked for again while up: its dictation is presented now,
+    /// or as soon as there is an interface controller to present from. A cold launch (the
+    /// Action button, a widget's tap) has none for a moment, so the try is repeated on later
+    /// turns of the main run loop, and the screen asks again whenever it appears. The tap is
+    /// never dropped.
     func noteScreenAppeared() {
         guard dictation.isPending else { return }
         dictate()
@@ -375,6 +388,7 @@ final class WatchModel {
     /// The system dictation's words. Nothing dictated, or its own cancel, closes the screen with
     /// no draft.
     private func dictated(_ words: String?) {
+        dictation.answered()
         if !noteFlow.dictated(words) { closeNote() }
     }
 

@@ -114,4 +114,38 @@ final class WatchNoteFlowTests: XCTestCase {
         XCTAssertEqual(WatchControlAction.forTap(onCall: true), .nothing,
                        "Ringing, taken here or followed from the phone: nothing is dictated over a call")
     }
+
+    // MARK: Asking again while the screen is up
+
+    func testARequestWhileTheNoteScreenIsAlreadyUpIsANewOneForTheScreenToHear() {
+        var request = WatchDictationRequest()
+        let first = request.ask()
+        XCTAssertTrue(request.takeTurn(hasController: true))
+        request.answered() // The words came back; the screen stays up with them in its box
+
+        // The Action button, or the widget, now. The screen does not appear again, and a new
+        // note resets its words to the same empty draft: nothing about the screen changes but
+        // the ask's number, so that is what tells it.
+        let again = request.ask()
+        XCTAssertNotEqual(again, first)
+        XCTAssertTrue(request.isPending, "The request stands, for the screen told by that number to present")
+        XCTAssertEqual(request.turns, 0)
+        XCTAssertTrue(request.takeTurn(hasController: true))
+    }
+
+    func testARequestWhileDictationIsAlreadyOpenRestartsNothing() {
+        var request = WatchDictationRequest()
+        XCTAssertNotNil(request.ask())
+        XCTAssertTrue(request.takeTurn(hasController: true))
+
+        // The Action button while the microphone is up: the request is answered already, and a
+        // new dictation would cut off the words being spoken.
+        XCTAssertNil(request.ask())
+        XCTAssertFalse(request.isPending)
+
+        // The system's words close it, and the screen may be asked again.
+        request.answered()
+        XCTAssertNotNil(request.ask())
+        XCTAssertTrue(request.isPending)
+    }
 }

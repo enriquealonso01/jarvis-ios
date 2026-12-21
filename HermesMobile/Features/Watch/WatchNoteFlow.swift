@@ -1,11 +1,12 @@
 import Foundation
 
-/// How the note screen's dictation is started. The screen asks when it opens; the ask is answered
-/// by the first try that has an interface controller to present from. On a cold launch (the
-/// Action button, a widget's tap) the SwiftUI root has none yet, so a try without one counts and
-/// the next turn of the main run loop tries again. Once the tries run out the loop rests until
-/// something kicks it (the screen appearing), and the field is there for typing either way: the
-/// tap is never dropped.
+/// How the note screen's dictation is started. The screen asks when it opens, and again each
+/// time a note is asked for while it is already up (the Action button, a widget's tap), which it
+/// is told of by the ask's number; the ask is answered by the first try that has an interface
+/// controller to present from. On a cold launch (the Action button, a widget's tap) the SwiftUI
+/// root has none yet, so a try without one counts and the next turn of the main run loop tries
+/// again. Once the tries run out the loop rests until something kicks it (the screen appearing),
+/// and the field is there for typing either way: the tap is never dropped.
 struct WatchDictationRequest: Equatable {
     /// Tries without an interface controller before the loop rests: one every 50 ms, so a cold
     /// launch gets two seconds to put its root up.
@@ -13,11 +14,23 @@ struct WatchDictationRequest: Equatable {
 
     private(set) var isPending = false
     private(set) var turns = 0
+    /// How many times dictation was asked for. The note screen is told a new ask by this: a
+    /// request that comes while the screen already shows does not make it appear again, and
+    /// nothing else about the screen changes, so its appearance cannot be what tells it.
+    private(set) var asks = 0
+    /// Presented, and waiting for the system's words.
+    private(set) var isPresenting = false
 
-    /// The screen wants dictation.
-    mutating func ask() {
+    /// The screen wants dictation. The number of the ask, for the screen to be told by; nil
+    /// when the microphone is already open for the last one: that request is answered, and a
+    /// new dictation would cut off the words being spoken.
+    @discardableResult
+    mutating func ask() -> Int? {
+        guard !isPresenting else { return nil }
         isPending = true
         turns = 0
+        asks += 1
+        return asks
     }
 
     /// Whether to present now. Presenting ends the request; a try with no controller to present
@@ -30,11 +43,18 @@ struct WatchDictationRequest: Equatable {
         }
         isPending = false
         turns = 0
+        isPresenting = true
         return true
     }
 
     /// The request still stands and the tries have not run out.
     var shouldKeepTrying: Bool { isPending && turns < Self.turnLimit }
+
+    /// The system gave its words, or none: the microphone is closed, and the screen may be
+    /// asked again.
+    mutating func answered() {
+        isPresenting = false
+    }
 }
 
 /// Where a note on its confirm screen is.

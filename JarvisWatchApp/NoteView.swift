@@ -69,5 +69,8 @@ struct NoteView: View {
             }
         }
         .onAppear { model.noteScreenAppeared() }
+        // Already showing when the Action button or the widget asked again: appearing again is
+        // not what tells this screen, the ask's number is.
+        .onChange(of: model.noteRequest) { model.noteScreenAppeared() }
     }
 }
