@@ -207,7 +207,9 @@ the maintainer's to run.
   shared with the phone. It must be attached to both Watch App IDs in the
   developer portal by hand (`portal` enables HealthKit and Push; App Groups
   have no API), or `UserDefaults(suiteName:)` in the widget reads a suite of
-  its own.
+  its own. The extension's own App ID (`…watchkitapp.widgets`) needs no hand
+  step: `TARGETS` in the Fastfile has it, so `portal` registers it and `beta`
+  profiles it with the rest.
 
 ## Testing
 
