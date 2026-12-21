@@ -732,6 +732,68 @@ async def call_ended(request: Request):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------
+# Sleep-aware JARVIS (2026-12-21). With it on, the Watch reads last night's sleep and heart-rate
+# variability from HealthKit each morning, turns them into one word, and says it to the phone
+# over WatchConnectivity; the phone forwards the word here. Only the word crosses: no sample
+# leaves the Watch, the phone keeps nothing, and this file stores the one word.
+WATCH_STATE_PATH = STATE_DIR / "watch_state.json"
+WATCH_STATES = ("rested", "normal", "recover")
+
+
+def _load_watch_state() -> dict:
+    try:
+        return json.loads(WATCH_STATE_PATH.read_text() or "{}")
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _watch_context_line(record: dict, now: float | None = None) -> str:
+    """The line an agent reads as context. Only the morning's own word counts: one from an
+    earlier day says nothing about today, and nothing at all is said until a word arrived."""
+    state = str(record.get("state") or "")
+    updated_at = float(record.get("updated_at") or 0)
+    if state not in WATCH_STATES or not updated_at:
+        return ""
+    read, today = time.localtime(updated_at), time.localtime(time.time() if now is None else now)
+    if (read.tm_year, read.tm_yday) != (today.tm_year, today.tm_yday):
+        return ""
+    if state == "recover":
+        return "The owner woke up low on sleep today (Apple Watch: recover). Keep asks light and few."
+    return f"The owner slept {state} last night (Apple Watch)."
+
+
+@app.post("/watch/state")
+async def watch_state(request: Request):
+    """The phone forwards the Watch's word on how its owner slept. App Bearer only: an agent
+    never writes it. The latest word is kept; 422 for anything but the three words."""
+    _require_bearer(request)
+    body = json.loads(await request.body() or b"{}")
+    state = str(body.get("state") or "").strip().lower()
+    if state not in WATCH_STATES:
+        raise HTTPException(status_code=422, detail="state must be rested, normal or recover")
+    WATCH_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    record = {"state": state, "updated_at": int(time.time())}
+    WATCH_STATE_PATH.write_text(json.dumps(record, indent=1))
+    os.chmod(WATCH_STATE_PATH, 0o600)
+    return {"ok": True, "state": state, "updated_at": record["updated_at"]}
+
+
+@app.get("/watch/state")
+async def watch_state_get(request: Request, x_bridge_sig: str = Header(default="")):
+    """The latest word and the line an agent reads, for the app (Bearer) or an agent (HMAC).
+    `is_today` is false once the morning it was read on has passed."""
+    _auth_dual(request, x_bridge_sig, b"")
+    record = _load_watch_state()
+    updated_at = int(record.get("updated_at") or 0)
+    line = _watch_context_line(record)
+    return {"state": str(record.get("state") or "") or None,
+            "updated_at": updated_at or None,
+            "age_s": int(time.time()) - updated_at if updated_at else None,
+            "is_today": bool(line),
+            "context_line": line}
+
+
 @app.post("/schedule")
 async def schedule(request: Request, x_bridge_sig: str = Header(default="")):
     raw = await request.body()

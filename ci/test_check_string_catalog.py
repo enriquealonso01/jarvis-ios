@@ -14,7 +14,8 @@ import check_string_catalog  # noqa: E402
 
 PHONE_TARGETS = ("HermesMobile", "HermesLiveActivityWidget", "HermesNotificationService")
 WATCH = "JarvisWatchApp"
-TARGETS = PHONE_TARGETS + (WATCH,)
+WATCH_TARGETS = (WATCH, "JarvisWatchWidgets")
+TARGETS = PHONE_TARGETS + WATCH_TARGETS
 
 
 class CheckStringCatalogTests(unittest.TestCase):
@@ -31,8 +32,8 @@ class CheckStringCatalogTests(unittest.TestCase):
 
     def stringsdata(self, target, keys, source=None, arch="arm64", table="Localizable", platform=None):
         """Write one source's .stringsdata for `target`, into the folder `platform` builds in."""
-        # The embedded Watch app builds for the watch platform, beside the iOS targets' folder.
-        platform = platform or ("watchsimulator" if target == WATCH else "iphonesimulator")
+        # The embedded Watch app and its widget build for the watch platform, beside the iOS targets' folder.
+        platform = platform or ("watchsimulator" if target in WATCH_TARGETS else "iphonesimulator")
         folder = (self.root / "dd" / "Build" / "Intermediates.noindex" / "HermesMobile.build"
                   / f"Debug-{platform}" / f"{target}.build" / "Objects-normal" / arch)
         folder.mkdir(parents=True, exist_ok=True)
@@ -56,11 +57,11 @@ class CheckStringCatalogTests(unittest.TestCase):
         )
 
     def two_catalogs(self, phone, watch):
-        """Target => catalog, with the phone's three targets on one file and the Watch on another."""
+        """Target => catalog, with the phone's three targets on one file and the Watch's two on another."""
         paths = {"phone": self.root / "phone.xcstrings", "watch": self.root / "watch.xcstrings"}
         for name, keys in (("phone", phone), ("watch", watch)):
             paths[name].write_text(json.dumps({"strings": {key: {} for key in keys}}))
-        return {target: (paths["watch"] if target == WATCH else paths["phone"]) for target in TARGETS}
+        return {target: (paths["watch"] if target in WATCH_TARGETS else paths["phone"]) for target in TARGETS}
 
     def test_passes_when_catalog_covers_every_key_including_extra_stale_ones(self):
         self.every_target([("Send", 3)])
@@ -98,17 +99,27 @@ class CheckStringCatalogTests(unittest.TestCase):
         call_view = self.root / "CallView.swift"
         call_view.write_text("// source\n")
         self.stringsdata(WATCH, [("Mute", 5)], source=call_view)
-        result = self.run_check(["Send", "Mute"])
+        widget_view = self.root / "StatusWidget.swift"
+        widget_view.write_text("// source\n")
+        self.stringsdata("JarvisWatchWidgets", [("Requests", 7)], source=widget_view)
+        result = self.run_check(["Send", "Mute", "Requests"])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("covers all 2 extracted keys", result.stdout)
+        self.assertIn("covers all 3 extracted keys", result.stdout)
 
         # The same Watch output sitting in the iOS targets' folder is not taken for a Watch build.
         builds = self.root / "dd" / "Build" / "Intermediates.noindex" / "HermesMobile.build"
         shutil.rmtree(builds / "Debug-watchsimulator")
         self.stringsdata(WATCH, [("Mute", 5)], source=call_view, platform="iphonesimulator")
-        result = self.run_check(["Send", "Mute"])
+        self.stringsdata("JarvisWatchWidgets", [("Requests", 7)], source=widget_view, platform="iphonesimulator")
+        result = self.run_check(["Send", "Mute", "Requests"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no .stringsdata files for JarvisWatchApp", result.stderr)
+
+        # The Watch app back in place, the widget extension is read from the watch folder too.
+        self.stringsdata(WATCH, [("Mute", 5)], source=call_view)
+        result = self.run_check(["Send", "Mute", "Requests"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no .stringsdata files for JarvisWatchWidgets", result.stderr)
 
     def test_build_folder_follows_the_configuration_to_the_watch_platform(self):
         folder = check_string_catalog.build_folder
@@ -132,6 +143,8 @@ class CheckStringCatalogTests(unittest.TestCase):
         for target, (catalog, _) in check_string_catalog.TARGETS.items():
             self.assertTrue((check_string_catalog.REPO / catalog).is_file(), f"{target}: {catalog}")
         self.assertNotEqual(check_string_catalog.TARGETS[WATCH][0], check_string_catalog.TARGETS["HermesMobile"][0])
+        # The Watch widget bundles the Watch app's catalog, and builds for the watch platform like it.
+        self.assertEqual(check_string_catalog.TARGETS["JarvisWatchWidgets"], check_string_catalog.TARGETS[WATCH])
 
 
 if __name__ == "__main__":

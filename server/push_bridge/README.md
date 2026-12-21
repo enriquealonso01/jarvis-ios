@@ -81,6 +81,8 @@ VoIP push on its own topic; no second APNs key.
 | `POST /register` | app Bearer | gains an optional `watch_token` (the Watch's PushKit token, lowercase hex 64–200). Absent leaves the stored one alone; `""` clears it. Stored as `WATCH_DEVICE_TOKEN`. |
 | `GET /health` | — | adds `watch_registered` and `last_watch_push_error`. |
 | `POST /call/ended` | **app Bearer only** | `{call_id}` is acknowledged (`{"ok": true}`) and pushes nothing: APNs refuses an alert to the Watch's PushKit token, which belongs to its `.voip` topic (`BadDeviceToken`). The Watch stops ringing from the call state the phone mirrors over WatchConnectivity, or after its own 45-second ring. 422 without a `call_id`. |
+| `POST /watch/state` | **app Bearer only** | `{state}`: the Watch's one word on how its owner slept last night, `rested`, `normal` or `recover`, forwarded by the phone (Sleep-aware JARVIS, off unless the owner turns it on). The latest word is kept in `watch_state.json`; anything but the three words is a 422. Only the word is sent: the sleep and HRV samples stay on the Watch. |
+| `GET /watch/state` | app Bearer or agent HMAC | `{state, updated_at, age_s, is_today, context_line}`. `context_line` is the line an agent reads as context, and it is empty until a word arrived and once its morning has passed: yesterday's word never passes for today's. |
 
 - Every VoIP send (`POST /call` and the scheduler tick) goes to `DEVICE_TOKEN` on `<APNS_BUNDLE_ID>.voip`
   first, then to `WATCH_DEVICE_TOKEN` on `com.enriquecodes.jarvis.watchkitapp.voip` when one is stored.
@@ -90,7 +92,8 @@ VoIP push on its own topic; no second APNs key.
 - Not deployed with the patch: the live bridge runs `origin/v3`, and this lands only once that branch does.
 
 Tests: `python -m pytest server/push_bridge -q`, or for the Watch alone without pytest,
-`python3 -m unittest discover -s server/push_bridge -p 'test_watch_tokens.py'`.
+`python3 -m unittest discover -s server/push_bridge -p 'test_watch_tokens.py'` (the sleep word:
+`-p 'test_watch_state.py'`).
 
 ## Deploy (box, as root)
 
