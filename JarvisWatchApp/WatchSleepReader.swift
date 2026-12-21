@@ -26,7 +26,7 @@ final class WatchSleepReader {
     }
 
     /// The night that ended this morning: sleep from six the evening before until one in the
-    /// afternoon, cut off at now, and the same hours' average heart-rate variability (SDNN,
+    /// afternoon, cut off at now, and the sleep window's average heart-rate variability (SDNN,
     /// milliseconds). Zeros mean nothing was recorded, which is also what a refused permission
     /// reads like. When the night's first sleep began and its last ended come with the sums:
     /// the night may still be going, and `WatchReadiness.nightIsFinished` says.
@@ -37,10 +37,10 @@ final class WatchSleepReader {
         let midnight = calendar.startOfDay(for: now)
         let evening = calendar.date(byAdding: .hour, value: -6, to: midnight) ?? now
         let latest = min(calendar.date(byAdding: .hour, value: 13, to: midnight) ?? now, now)
-        let night = await sleep(from: evening, to: latest, in: store)
-        let variability = await averageHeartRateVariability(from: evening, to: latest, in: store)
-        return WatchSleepNight(asleep: night.asleep, restorative: night.restorative, hrv: variability,
-                               firstAsleep: night.firstAsleep, lastAsleepEnd: night.lastAsleepEnd)
+        var night = await sleep(from: evening, to: latest, in: store)
+        let readings = await variabilityReadings(of: night, in: store)
+        night.hrv = night.averageHeartRateVariability(from: readings)
+        return night
     }
 
     private func open() -> HKHealthStore {
@@ -75,13 +75,21 @@ final class WatchSleepReader {
         }
     }
 
-    /// Nil when the night recorded no heart-rate variability.
-    private func averageHeartRateVariability(from start: Date, to end: Date, in store: HKHealthStore) async -> Double? {
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Double?, Never>) in
-            let query = HKStatisticsQuery(quantityType: Self.heartRateVariability, quantitySamplePredicate: predicate,
-                                          options: .discreteAverage) { _, statistics, _ in
-                continuation.resume(returning: statistics?.averageQuantity()?.doubleValue(for: .secondUnit(with: .milli)))
+    /// The heart-rate variability readings inside the night's sleep window, and none from the
+    /// evening before it or the morning after: awake readings are not the night's. None when
+    /// the night recorded no sleep.
+    private func variabilityReadings(of night: WatchSleepNight, in store: HKHealthStore) async -> [WatchHeartRateVariability] {
+        guard let window = night.sleepWindow else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: window.start, end: window.end, options: [])
+        return await withCheckedContinuation { (continuation: CheckedContinuation<[WatchHeartRateVariability], Never>) in
+            let query = HKSampleQuery(sampleType: Self.heartRateVariability, predicate: predicate, limit: HKObjectQueryNoLimit,
+                                      sortDescriptors: nil) { _, samples, _ in
+                let readings = (samples ?? []).compactMap { sample -> WatchHeartRateVariability? in
+                    guard let sample = sample as? HKQuantitySample else { return nil }
+                    return WatchHeartRateVariability(date: sample.startDate,
+                                                     milliseconds: sample.quantity.doubleValue(for: .secondUnit(with: .milli)))
+                }
+                continuation.resume(returning: readings)
             }
             store.execute(query)
         }

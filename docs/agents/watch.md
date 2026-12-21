@@ -109,6 +109,11 @@ the call on its speaker. The call screen says so the first time.
   `recover` under 6 hours, HRV under 40 or little deep and REM sleep;
   `rested` from 7.5 hours with a good share of it and HRV of 60 or more;
   `normal` between; under 3 hours `unknown`, and nothing changes.
+  The HRV is the sleep's alone, read from the first sleep's start to the
+  last one's end (`WatchSleepNight.sleepWindow`): a reading taken while
+  winding down in the evening or awake in the morning is not the night's.
+  Averaged in, such readings would pull a good night under the 40 that
+  says `recover`.
   "Plausibly over" is `WatchReadiness.nightIsFinished`: at least four
   in the morning (asked of the clock before anything is asked of
   HealthKit), and either nothing was recorded or five hours have passed
@@ -273,7 +278,8 @@ Phone side, in `HermesMobileTests`: `WatchWireTests`,
 dictation retry, an ask while the screen is up or the microphone open, a
 note whose screen a back swipe took, the confirm screen's states, the
 Action button guard), `WatchReadinessTests` (the rule from a night's
-stages, and when the day's read is spent) and `WatchWidgetStatusTests`
+stages, that only the sleep window's HRV readings are the night's, and
+when the day's read is spent) and `WatchWidgetStatusTests`
 (the counts, where a tap lands, and that a call holds the wrist). They
 stand in for `WCSession` and never reach the bridge or CallKit. Do not send
 a `hello(watchToken:)` or call `registerWatchToken` in a test: both write

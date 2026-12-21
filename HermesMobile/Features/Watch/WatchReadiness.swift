@@ -30,6 +30,32 @@ struct WatchSleepNight: Equatable, Sendable {
 
     /// The part of the night that was deep or REM, 0 to 1.
     var restorativeShare: Double { asleep > 0 ? restorative / asleep : 0 }
+
+    /// The night's sleep, from its first sleep's start to its last one's end; nil when nothing
+    /// was recorded. The night's heart-rate variability is the readings inside this and none
+    /// from around it: one taken in the evening while winding down, or in the morning after
+    /// waking, is an awake reading, not sleep's.
+    var sleepWindow: DateInterval? {
+        guard let first = firstAsleep, let lastEnd = lastAsleepEnd else { return nil }
+        return DateInterval(start: first, end: lastEnd)
+    }
+
+    /// The night's average heart-rate variability from the readings taken around it: those
+    /// inside the sleep window, and only those. Nil when the window holds none.
+    func averageHeartRateVariability(from readings: [WatchHeartRateVariability]) -> Double? {
+        guard let window = sleepWindow else { return nil }
+        let inside = readings.filter { window.contains($0.date) }
+        guard !inside.isEmpty else { return nil }
+        return inside.reduce(0) { $0 + $1.milliseconds } / Double(inside.count)
+    }
+}
+
+/// One heart-rate variability reading (SDNN, milliseconds) and when it was taken. It lives for
+/// the moment of a read: the night's average is taken from the readings at once, and none is
+/// kept, shown or sent.
+struct WatchHeartRateVariability: Equatable, Sendable {
+    var date: Date
+    var milliseconds: Double
 }
 
 extension WatchReadiness {

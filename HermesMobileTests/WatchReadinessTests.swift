@@ -115,4 +115,35 @@ final class WatchReadinessTests: XCTestCase {
         XCTAssertTrue(WatchReadiness.nightIsFinished(.none, now: date(21, 4), calendar: utc),
                       "The day's read is spent on unknown, rather than asked of HealthKit on every glance")
     }
+
+    // MARK: The night's heart-rate variability
+
+    private func reading(_ milliseconds: Double, onDay day: Int, _ hour: Int, _ minute: Int = 0) -> WatchHeartRateVariability {
+        WatchHeartRateVariability(date: date(day, hour, minute), milliseconds: milliseconds)
+    }
+
+    func testOnlyTheReadingsInsideTheSleepWindowAreTheNightsHeartRateVariability() {
+        // Asleep from ten past eleven to twenty to eight. A reading at half eight in the evening,
+        // winding down, and one at half nine in the morning, awake, are around the night, not of
+        // it: averaged in, they pull the night under the 40 ms that says recover.
+        let night = WatchSleepNight(asleep: 8 * 3600, restorative: 3 * 3600, hrv: nil,
+                                    firstAsleep: date(20, 23, 10), lastAsleepEnd: date(21, 7, 40))
+        let readings = [reading(20, onDay: 20, 20, 30), reading(23, onDay: 20, 23), reading(48, onDay: 20, 23, 30),
+                        reading(52, onDay: 21, 3), reading(50, onDay: 21, 7), reading(21, onDay: 21, 9, 30)]
+        XCTAssertEqual(night.averageHeartRateVariability(from: readings) ?? 0, 50, accuracy: 1e-9,
+                       "48, 52 and 50: the readings from the first sleep's start to the last one's end")
+
+        var slept = night
+        slept.hrv = night.averageHeartRateVariability(from: readings)
+        XCTAssertEqual(WatchReadiness.derive(from: slept), .normal, "Not recover, which the awake readings would have said")
+
+        // A night with no reading inside its sleep has none: readings from the evening before it
+        // are not the night's, whoever takes them.
+        let unread = WatchSleepNight(asleep: 8 * 3600, restorative: 3 * 3600, hrv: nil,
+                                     firstAsleep: date(20, 23), lastAsleepEnd: date(21, 7))
+        XCTAssertNil(unread.averageHeartRateVariability(from: [reading(45, onDay: 20, 21), reading(47, onDay: 21, 8)]))
+
+        // Nothing recorded is no window, so no reading is the night's.
+        XCTAssertNil(WatchSleepNight.none.averageHeartRateVariability(from: readings))
+    }
 }
