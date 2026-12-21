@@ -14,8 +14,10 @@ enum WatchMessage: Equatable, Sendable {
     case voiceNote(WatchVoiceNote)
     case answer(requestID: String, choiceID: String)
     case call(WatchCallEvent)
-    /// The Watch's word on how the owner slept (`WatchReadiness`), for the phone to hand to the bridge.
-    case readiness(WatchReadiness)
+    /// The Watch's word on how the owner slept (`WatchReadiness`) and the day it was read for
+    /// (`WatchReadiness.dayKey`), for the phone to hand to the bridge. The day is what keeps an
+    /// old word from passing for today's: the phone and the bridge each take it only on that day.
+    case readiness(WatchReadiness, day: String?)
 
     // The phone answers.
     case snapshot(WatchSnapshot)
@@ -29,7 +31,7 @@ enum WatchMessage: Equatable, Sendable {
 extension WatchMessage: Codable {
     private enum CodingKeys: String, CodingKey {
         case type, watchToken, note = "voiceNote", requestID, choiceID, call, snapshot, noteID
-        case outcome, answerOutcome, callState, state, sent
+        case outcome, answerOutcome, callState, state, day, sent
     }
 
     func encode(to encoder: Encoder) throws {
@@ -65,9 +67,10 @@ extension WatchMessage: Codable {
         case .callState(let state):
             try container.encode("callState", forKey: .type)
             try container.encode(state, forKey: .callState)
-        case .readiness(let readiness):
+        case .readiness(let readiness, let day):
             try container.encode("readiness", forKey: .type)
             try container.encode(readiness.rawValue, forKey: .state)
+            try container.encodeIfPresent(day, forKey: .day)
         case .readinessResult(let sent):
             try container.encode("readinessResult", forKey: .type)
             try container.encode(sent, forKey: .sent)
@@ -100,8 +103,10 @@ extension WatchMessage: Codable {
         case "callState":
             self = .callState(try container.decode(WatchCallState.self, forKey: .callState))
         case "readiness":
-            // A word this build does not know is nothing to say, not a message to drop.
-            self = .readiness(WatchReadiness(rawValue: try container.decode(String.self, forKey: .state)) ?? .unknown)
+            // A word this build does not know is nothing to say, not a message to drop. A word
+            // a Watch on an older build sends has no day: it reads, and says nothing for today.
+            self = .readiness(WatchReadiness(rawValue: try container.decode(String.self, forKey: .state)) ?? .unknown,
+                              day: try container.decodeIfPresent(String.self, forKey: .day))
         case "readinessResult":
             self = .readinessResult(sent: try container.decode(Bool.self, forKey: .sent))
         default:

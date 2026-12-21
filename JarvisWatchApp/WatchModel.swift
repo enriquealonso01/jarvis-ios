@@ -106,9 +106,12 @@ final class WatchModel {
         pushToken = defaults.string(forKey: Self.tokenKey)
         sleepAware = defaults.bool(forKey: Self.sleepAwareKey)
         readinessDay = defaults.string(forKey: Self.readinessDayKey)
+        let isToday = readinessDay == WatchReadiness.dayKey(for: Date())
         let word = defaults.string(forKey: Self.readinessWordKey).flatMap(WatchReadiness.init(rawValue:))
-        readiness = readinessDay == WatchReadiness.dayKey(for: Date()) ? (word ?? .unknown) : .unknown
-        pendingReadiness = defaults.string(forKey: Self.readinessPendingKey).flatMap(WatchReadiness.init(rawValue:))
+        readiness = isToday ? (word ?? .unknown) : .unknown
+        // A word the phone never took is worth saying on the day it was read for only: kept
+        // from yesterday, it would be said this morning and taken for today's.
+        pendingReadiness = isToday ? defaults.string(forKey: Self.readinessPendingKey).flatMap(WatchReadiness.init(rawValue:)) : nil
     }
 
     // MARK: Lifecycle
@@ -207,7 +210,8 @@ final class WatchModel {
             persistRequests()
         case .callState(let state): WatchCallCenter.shared.mirror(state)
         case .readinessResult(let sent):
-            // The phone handed the word to the bridge. One it could not take waits for its next chance.
+            // The phone is done with the word: it handed it to the bridge, or found it was not
+            // its day to hand. One it could not take waits for its next chance.
             if sent {
                 pendingReadiness = nil
                 saveReadiness()
@@ -514,12 +518,20 @@ final class WatchModel {
         await sendReadiness()
     }
 
-    /// Says the pending word to the phone, which hands it to the bridge. Out of reach, or not
-    /// taken, it is said again when the phone is back.
+    /// Says the pending word to the phone, which hands it to the bridge, both with the day it
+    /// was read for: on another day it is not today's context, and is dropped here as the phone
+    /// and the bridge would drop it there. Out of reach, or not taken, it is said again when the
+    /// phone is back.
     private func sendReadiness() async {
-        guard let word = pendingReadiness, isReachable else { return }
+        guard let word = pendingReadiness else { return }
+        guard let day = readinessDay, day == WatchReadiness.dayKey(for: Date()) else {
+            pendingReadiness = nil
+            saveReadiness()
+            return
+        }
+        guard isReachable else { return }
         do {
-            let reply: WatchMessage? = try await link.send(.readiness(word))
+            let reply: WatchMessage? = try await link.send(.readiness(word, day: day))
             if case .readinessResult(true)? = reply {
                 pendingReadiness = nil
                 saveReadiness()
