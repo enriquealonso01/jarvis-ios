@@ -67,6 +67,9 @@ struct NoteView: View {
             announce(phase, failure: model.noteFlow.failure)
         }
         .onAppear { model.noteScreenAppeared() }
+        // A back swipe takes this screen without Cancel: the model has to hear of it, or a note
+        // with the phone is left with no screen to answer on.
+        .onDisappear { model.noteScreenGone() }
         // Already showing when the Action button or the widget asked again: appearing again is
         // not what tells this screen, the ask's number is.
         .onChange(of: model.noteRequest) { model.noteScreenAppeared() }

@@ -117,6 +117,36 @@ struct WatchNoteFlow: Equatable {
     }
 }
 
+/// What a tap that asks for the note screen does. The mic button, the Action button and a widget's
+/// tap all come through one rule, so none of them decides from something the owner cannot see:
+/// whether the note screen is the one showing. Pure, so the phone's tests cover the Watch's.
+enum WatchNoteRequest: Equatable, Sendable {
+    /// No chat is marked: a note has nowhere to go.
+    case nowhere
+    /// Nothing changes, and nothing is asked for: the microphone is already open, or the note on
+    /// screen is with the phone and its answer is what the screen is for.
+    case nothing
+    /// The note screen comes back as it was, and dictates nothing. A back swipe took it while its
+    /// note was with the phone, or before the phone's refusal came: the note is still the owner's,
+    /// and a new one over it would lose it.
+    case showAgain
+    /// A new note, and the number of its ask for dictation.
+    case dictate(ask: Int)
+
+    /// `screenUp`: the note screen is the one showing, the last of the stack. Asked without it, a
+    /// note with the phone whose screen was swiped away could never be asked for again: the mic
+    /// button, the Action button and the widget would all do nothing until the app was killed.
+    static func resolve(hasChat: Bool, note: WatchNoteFlow, screenUp: Bool,
+                        dictation: inout WatchDictationRequest) -> WatchNoteRequest {
+        guard hasChat else { return .nowhere }
+        if note.phase == .sending { return screenUp ? .nothing : .showAgain }
+        // A refusal that landed after the screen was taken waits with its words, as a held one does.
+        if note.failure != nil, !screenUp { return .showAgain }
+        guard let ask = dictation.ask() else { return .nothing }
+        return .dictate(ask: ask)
+    }
+}
+
 /// What a tap on the Action button does. A JARVIS call holds the wrist, whether ringing, taken
 /// here or followed from the phone, and nothing is dictated over it.
 enum WatchControlAction: Equatable, Sendable {

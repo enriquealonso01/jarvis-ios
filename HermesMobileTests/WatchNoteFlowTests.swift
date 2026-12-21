@@ -148,4 +148,65 @@ final class WatchNoteFlowTests: XCTestCase {
         XCTAssertNotNil(request.ask())
         XCTAssertTrue(request.isPending)
     }
+
+    // MARK: Asking for the note screen
+
+    /// A note on its way to the phone.
+    private func noteBeingSent(_ words: String = "Standup at nine") -> WatchNoteFlow {
+        var flow = WatchNoteFlow()
+        _ = flow.dictated(words)
+        flow.send()
+        return flow
+    }
+
+    func testABackSwipeTookTheScreenOfANoteWithThePhoneAndTheNextAskBringsTheScreenBack() {
+        var dictation = WatchDictationRequest()
+
+        // A back swipe takes the note screen without closing the note, and the phone still has
+        // it. The mic button, the Action button and the widget all ask here: the screen comes
+        // back showing Sending…, or each of them would do nothing until the app was killed.
+        let screenTaken = WatchNoteRequest.resolve(hasChat: true, note: noteBeingSent(), screenUp: false,
+                                                   dictation: &dictation)
+        XCTAssertEqual(screenTaken, .showAgain)
+        XCTAssertFalse(dictation.isPending, "Nothing is dictated over a note on its way")
+        XCTAssertEqual(dictation.asks, 0)
+
+        // The screen is still up: its note's answer is what it is showing, and the ask waits.
+        let screenUp = WatchNoteRequest.resolve(hasChat: true, note: noteBeingSent(), screenUp: true,
+                                                dictation: &dictation)
+        XCTAssertEqual(screenUp, .nothing)
+    }
+
+    func testANoteRefusedAfterItsScreenWasTakenComesBackWithItsReasonNotUnderANewNote() {
+        var refused = noteBeingSent()
+        refused.refused("That chat is archived.")
+        var dictation = WatchDictationRequest()
+
+        // The phone's refusal landed on a note whose screen was gone: it waits with its words and
+        // the reason, and the next ask shows it, as a held note is shown, rather than dictating a
+        // new note over it.
+        let screenTaken = WatchNoteRequest.resolve(hasChat: true, note: refused, screenUp: false,
+                                                   dictation: &dictation)
+        XCTAssertEqual(screenTaken, .showAgain)
+        XCTAssertFalse(dictation.isPending)
+
+        // On screen the owner sees its words, so an ask there is a new note over them.
+        let screenUp = WatchNoteRequest.resolve(hasChat: true, note: refused, screenUp: true,
+                                                dictation: &dictation)
+        XCTAssertEqual(screenUp, .dictate(ask: 1))
+    }
+
+    func testWithNoChatMarkedANoteHasNowhereToGoAndWithOneTheAskIsForDictation() {
+        var dictation = WatchDictationRequest()
+
+        let nowhere = WatchNoteRequest.resolve(hasChat: false, note: WatchNoteFlow(), screenUp: false,
+                                               dictation: &dictation)
+        XCTAssertEqual(nowhere, .nowhere)
+        XCTAssertFalse(dictation.isPending, "No dictation is asked for with nowhere to send the note")
+
+        let newNote = WatchNoteRequest.resolve(hasChat: true, note: WatchNoteFlow(), screenUp: false,
+                                               dictation: &dictation)
+        XCTAssertEqual(newNote, .dictate(ask: 1))
+        XCTAssertTrue(dictation.isPending)
+    }
 }

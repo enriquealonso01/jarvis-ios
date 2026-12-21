@@ -313,24 +313,28 @@ final class WatchModel {
         if !quietly { WKInterfaceDevice.current().play(.click) }
     }
 
-    /// Opens the note screen, which dictates at once, and says so with `noteRequest`: the
-    /// Action button or the widget asks for a note while the screen already shows too. A chat
-    /// has to be marked for it: false, and nothing opens, when none is.
+    /// Opens the note screen for a tap that asks for one: the mic button, the Action button, a
+    /// widget's tap. `WatchNoteRequest` says what the tap does with the note already on the flow,
+    /// which depends on whether the screen is the one showing. False, and nothing opens, when no
+    /// chat is marked.
     @discardableResult
     func openNote() -> Bool {
-        guard selectedSession != nil else { return false }
-        // A note is with the phone from this screen: the screen is that note's already, and its
-        // answer is what it is showing. A new draft would take the answer too (sent: the screen
-        // closes on the new words; refused: they are shown its reason), so the request waits.
-        guard noteFlow.phase != .sending else { return true }
-        // The microphone is already open over this screen: the request is answered, and a new
-        // dictation would cut off the words being spoken.
-        guard let ask = dictation.ask() else { return true }
-        WKInterfaceDevice.current().play(.start)
-        noteFlow = WatchNoteFlow()
-        noteRequest = ask
-        pushNoteScreen()
-        return true
+        switch WatchNoteRequest.resolve(hasChat: selectedSession != nil, note: noteFlow,
+                                        screenUp: stack.last == .note, dictation: &dictation) {
+        case .nowhere:
+            return false
+        case .nothing:
+            return true
+        case .showAgain:
+            pushNoteScreen()
+            return true
+        case .dictate(let ask):
+            WKInterfaceDevice.current().play(.start)
+            noteFlow = WatchNoteFlow()
+            noteRequest = ask
+            pushNoteScreen()
+            return true
+        }
     }
 
     /// Takes a waiting note back into the note screen, where it can be changed, sent again or
@@ -444,6 +448,22 @@ final class WatchModel {
         dictation = WatchDictationRequest()
         if stack.last == .note { stack.removeLast() }
         noteFlow = WatchNoteFlow()
+    }
+
+    /// The note screen is no longer the stack's last, which a back swipe does without `closeNote`:
+    /// a note with the phone keeps its flow, for the phone's answer to land on and for the next
+    /// ask to show it again (`WatchNoteRequest.showAgain`); anything else closes as Cancel closes
+    /// it. A call covering the stack is not this: the screen is still the stack's last, and is
+    /// back when the call ends.
+    func noteScreenGone() {
+        guard stack.last != .note else { return }
+        guard noteFlow.phase == .sending else {
+            closeNote()
+            return
+        }
+        // Kept for its answer. Nothing of dictation is kept with it.
+        dictationTask?.cancel()
+        dictation = WatchDictationRequest()
     }
 
     /// The phone is out of reach: the note waits here, and leaves when the phone is back.

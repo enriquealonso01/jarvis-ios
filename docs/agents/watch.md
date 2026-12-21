@@ -30,16 +30,24 @@ the call on its speaker. The call screen says so the first time.
   again: every ask carries a number (`WatchDictationRequest.ask()`,
   exposed as `WatchModel.noteRequest`) and the screen presents when it
   changes, since its `onAppear` cannot fire twice for a path that did
-  not change; while the microphone is already open, a request changes
-  nothing, and while the note on screen is with the phone (**Sending…**)
-  it waits for the phone's answer, which the screen is there to show: a
-  new draft would take that answer itself. The confirm screen is a
+  not change. What each ask does is `WatchNoteRequest.resolve`: while
+  the microphone is already open it changes nothing, and while the note
+  on screen is with the phone (**Sending…**) it waits for the phone's
+  answer, which the screen is there to show. A back swipe takes the
+  screen without closing the note (`NoteView.onDisappear` →
+  `noteScreenGone`): a note with the phone keeps its flow, so the next
+  ask from the mic button, the Action button or the widget brings the
+  screen back showing **Sending…** instead of doing nothing until the
+  app is killed, and a refusal that lands meanwhile comes back with its
+  words and reason on that ask; anything else closes as Cancel closes
+  it. A call that holds the wrist is not that: the stack keeps the screen,
+  and it is back, as it was, when the call ends. The confirm screen is a
   scrolling screen on the brand, not a list: obsidian (#070E14), "To:
-  <session title>" as its own caption line, the words in an editable
-  box, a large Send in the accent (Jarvis Cyan) and a Cancel row; it
-  follows Dynamic Type, animates nothing under Reduce Motion, and tells
-  VoiceOver each result as it shows. Send goes through the phone, and the
-  screen says how it went:
+  <session title>" as its own caption line, the words in an editable box,
+  a large Send in the accent (Jarvis Cyan) and a Cancel row; it follows
+  Dynamic Type, animates nothing under Reduce Motion, and tells VoiceOver
+  each result as it shows. Send goes through the phone, and the screen
+  says how it went:
   **Sending…** until the phone answers, with the words still on screen
   and no Send to tap (no dead tap); **Sent.** for a second with a
   haptic, then back to Home; iPhone out of reach: the note waits in
