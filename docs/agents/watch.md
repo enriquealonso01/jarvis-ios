@@ -253,8 +253,10 @@ deploy step is the maintainer's to run.
   for today's by its own clock, so a Watch in another time zone than the
   box's has its word refused for the hours the two disagree, and dropped
   when its day ends.
-- The Action button's control needs watchOS 26; on watchOS 11 the Action
-  button has no JARVIS control and the widget is the extension's only offering.
+- The Action button's control needs watchOS 26 or later: the owner's
+  Watch (an Ultra 4 on watchOS 27) has it, while on watchOS 11 through 25
+  the Action button shows no JARVIS control at all and the Smart Stack
+  widget is everything the extension offers.
 - The App Group `group.com.enriquecodes.jarvis$(APP_IDENTIFIER_SUFFIX)` is
   shared with the phone. It must be attached to both Watch App IDs in the
   developer portal by hand (`portal` enables HealthKit and Push; App Groups
