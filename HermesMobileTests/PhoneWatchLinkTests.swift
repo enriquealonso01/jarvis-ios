@@ -283,6 +283,30 @@ final class PhoneWatchLinkTests: XCTestCase {
               !reason.isEmpty else { return XCTFail("A refusal is failed with a reason: \(String(describing: refused))") }
     }
 
+    // MARK: Sleep-aware JARVIS
+
+    func testTheWatchsSleepWordIsHandedToTheBridgeAsTheWordAloneAndAnsweredInKind() async {
+        var handed: [WatchReadiness] = []
+        let link = PhoneWatchLink(link: nil, makeClient: { nil }, approvals: emptyBox(), calls: idleCalls(),
+                                  forwardReadiness: { word in handed.append(word); return word != .recover })
+
+        let rested = await link.handle(.readiness(.rested))
+        XCTAssertEqual(rested, .readinessResult(sent: true))
+        XCTAssertEqual(handed, [.rested], "The word alone crosses: nothing is read from the host for it")
+
+        // A bridge that would not take it is not reported as taken: the Watch says it again.
+        let refused = await link.handle(.readiness(.recover))
+        XCTAssertEqual(refused, .readinessResult(sent: false))
+
+        // "unknown" is the Watch saying nothing: acknowledged, and never handed over.
+        let nothing = await link.handle(.readiness(.unknown))
+        XCTAssertEqual(nothing, .readinessResult(sent: true))
+        XCTAssertEqual(handed, [.rested, .recover])
+
+        let echo = await link.handle(.readinessResult(sent: true))
+        XCTAssertNil(echo, "The phone's own word, echoed back, is dropped")
+    }
+
     // MARK: Lifecycle
 
     func testWithNoPairedWatchNoLoopStarts() async {

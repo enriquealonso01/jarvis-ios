@@ -27,7 +27,8 @@ final class WatchWireTests: XCTestCase {
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .failed("Refused")),
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .resolvedElsewhere),
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .uncertain("No verdict")),
-         .callState(.idle), .callState(live)]
+         .callState(.idle), .callState(live),
+         .readiness(.rested), .readiness(.unknown), .readinessResult(sent: true), .readinessResult(sent: false)]
     }
 
     func testEveryMessageSurvivesTheTripThroughWatchConnectivity() {
@@ -63,12 +64,26 @@ final class WatchWireTests: XCTestCase {
                                                         createdAt: Self.date)).dictionary
         XCTAssertEqual((note["voiceNote"] as? [String: Any])?["createdAt"] as? Double,
                        Self.date.timeIntervalSince1970, "A date is a number, as the other app's decoder reads it")
+
+        let word = try object(.readiness(.recover))
+        XCTAssertEqual(word["type"] as? String, "readiness")
+        XCTAssertEqual(word["state"] as? String, "recover")
+        XCTAssertEqual(Set(word.keys), ["type", "state"], "The word alone crosses: no sleep or HRV number rides on it")
+
+        let taken = try object(.readinessResult(sent: false))
+        XCTAssertEqual(taken["type"] as? String, "readinessResult")
+        XCTAssertEqual(taken["sent"] as? Bool, false)
     }
 
     func testAMessageThisBuildDoesNotKnowIsDroppedNotFatal() {
         XCTAssertNil(WatchMessage(dictionary: ["type": "teleport"]))
         XCTAssertNil(WatchMessage(dictionary: ["type": 7]))
         XCTAssertNil(WatchMessage(dictionary: ["nope": 1]))
+    }
+
+    func testASleepWordThisBuildHasNoNameForReadsAsUnknownNotDropped() {
+        XCTAssertEqual(WatchMessage(dictionary: ["type": "readiness", "state": "sparkling"]),
+                       .readiness(.unknown), "A newer Watch's word is a day with nothing to say, and the Watch is still answered")
     }
 
     func testARequestFromAnOlderPhoneReadsWithoutItsNewerFields() throws {
