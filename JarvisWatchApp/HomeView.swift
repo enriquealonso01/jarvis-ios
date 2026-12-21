@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Watch's home: what became of the last send, a call the iPhone is on, what is waiting
-/// for an answer, the big round mic, and the chats a note can go to.
+/// The Watch's home: what became of the last send, a call the iPhone is on, the notes waiting
+/// for the iPhone, what is waiting for an answer, the big round mic, the chats a note can go
+/// to, and the settings.
 struct HomeView: View {
     private var model: WatchModel { WatchModel.shared }
 
@@ -17,6 +18,26 @@ struct HomeView: View {
             if let call = WatchCallCenter.shared.tracked, call.adopted {
                 Section {
                     NavigationLink(value: Screen.call) { LiveCallRow(state: call.state) }
+                }
+            }
+            if !model.outbox.notes.isEmpty {
+                Section {
+                    HStack {
+                        Text("Waiting for iPhone")
+                        Spacer()
+                        Text(model.outbox.notes.count.formatted(.number)).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                    ForEach(model.outbox.notes) { note in
+                        Button { model.editHeldNote(note.id) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(note.transcript).lineLimit(2)
+                                if let reason = model.outbox.refusals[note.id] {
+                                    Text(reason).font(.caption2).foregroundStyle(.yellow).lineLimit(2)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Section {
@@ -55,6 +76,11 @@ struct HomeView: View {
                     SessionRow(session: session, isSelected: session.id == model.selectedSessionID) {
                         model.select(session)
                     }
+                }
+            }
+            Section {
+                NavigationLink(value: Screen.settings) {
+                    Label("Settings", systemImage: "gearshape")
                 }
             }
         }

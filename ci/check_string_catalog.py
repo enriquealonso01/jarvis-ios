@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Fail when a UI string the compiler extracted is missing from the catalog its target bundles.
 
-The app, Live Activity widget, Notification Service Extension and Watch app build with
-SWIFT_EMIT_LOC_STRINGS=YES, so every Swift compile already writes a `.stringsdata`
-file listing the localizable keys that source file uses. This reads those files
+The app, Live Activity widget, Notification Service Extension, Watch app and Watch widget
+extension build with SWIFT_EMIT_LOC_STRINGS=YES, so every Swift compile already writes a
+`.stringsdata` file listing the localizable keys that source file uses. This reads those files
 from an existing build (no extra build) and checks each `Localizable` key against the
 String Catalog of every target that compiled it. The three iOS targets share one catalog
-and the Watch app bundles its own. Only presence is checked: stale catalog keys and
+and the Watch app and its widget extension share another. Only presence is checked: stale catalog keys and
 `shouldTranslate: false` entries never fail it, and empty translations are
 LocalizationCatalogTests' job.
 
@@ -26,14 +26,16 @@ TABLE = "Localizable"
 PHONE_CATALOG = "HermesMobile/Resources/Localizable.xcstrings"
 # Target => [the catalog it bundles, whether it builds for the watch platform]. The share
 # extension bundles no catalog and uses English literals (docs/agents/i18n.md), so its keys are
-# not checked. The Watch app carries its own catalog, and because it is embedded in the iOS app
-# it builds for the watch platform even in a simulator build: its intermediates sit in
-# Debug-watchsimulator, beside the iOS targets' Debug-iphonesimulator.
+# not checked. The Watch app carries its own catalog and its widget extension bundles the same
+# file, and because both are embedded in the iOS app they build for the watch platform even in
+# a simulator build: their intermediates sit in Debug-watchsimulator, beside the iOS targets'
+# Debug-iphonesimulator.
 TARGETS = {
     "HermesMobile": [PHONE_CATALOG, False],
     "HermesLiveActivityWidget": [PHONE_CATALOG, False],
     "HermesNotificationService": [PHONE_CATALOG, False],
     "JarvisWatchApp": ["JarvisWatchApp/Resources/Localizable.xcstrings", True],
+    "JarvisWatchWidgets": ["JarvisWatchApp/Resources/Localizable.xcstrings", True],
 }
 
 

@@ -27,7 +27,9 @@ final class WatchWireTests: XCTestCase {
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .failed("Refused")),
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .resolvedElsewhere),
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .uncertain("No verdict")),
-         .callState(.idle), .callState(live)]
+         .callState(.idle), .callState(live),
+         .readiness(.rested, day: "2026-12-21"), .readiness(.unknown, day: nil),
+         .readinessResult(sent: true), .readinessResult(sent: false)]
     }
 
     func testEveryMessageSurvivesTheTripThroughWatchConnectivity() {
@@ -63,12 +65,32 @@ final class WatchWireTests: XCTestCase {
                                                         createdAt: Self.date)).dictionary
         XCTAssertEqual((note["voiceNote"] as? [String: Any])?["createdAt"] as? Double,
                        Self.date.timeIntervalSince1970, "A date is a number, as the other app's decoder reads it")
+
+        let word = try object(.readiness(.recover, day: "2026-12-21"))
+        XCTAssertEqual(word["type"] as? String, "readiness")
+        XCTAssertEqual(word["state"] as? String, "recover")
+        XCTAssertEqual(word["day"] as? String, "2026-12-21", "The day it was read for: what the phone and the bridge take it for today by")
+        XCTAssertEqual(Set(word.keys), ["type", "state", "day"], "The word and its day alone cross: no sleep or HRV number rides on it")
+
+        let taken = try object(.readinessResult(sent: false))
+        XCTAssertEqual(taken["type"] as? String, "readinessResult")
+        XCTAssertEqual(taken["sent"] as? Bool, false)
     }
 
     func testAMessageThisBuildDoesNotKnowIsDroppedNotFatal() {
         XCTAssertNil(WatchMessage(dictionary: ["type": "teleport"]))
         XCTAssertNil(WatchMessage(dictionary: ["type": 7]))
         XCTAssertNil(WatchMessage(dictionary: ["nope": 1]))
+    }
+
+    func testASleepWordThisBuildHasNoNameForReadsAsUnknownNotDropped() {
+        XCTAssertEqual(WatchMessage(dictionary: ["type": "readiness", "state": "sparkling", "day": "2026-12-21"]),
+                       .readiness(.unknown, day: "2026-12-21"), "A newer Watch's word is a day with nothing to say, and the Watch is still answered")
+    }
+
+    func testAWordFromAWatchThatStampsNoDayReadsWithoutOne() {
+        XCTAssertEqual(WatchMessage(dictionary: ["type": "readiness", "state": "rested"]), .readiness(.rested, day: nil),
+                       "A Watch on an older build sends no day; the phone reads it, and has no day to take it for today by")
     }
 
     func testARequestFromAnOlderPhoneReadsWithoutItsNewerFields() throws {

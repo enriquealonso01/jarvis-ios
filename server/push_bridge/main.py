@@ -732,6 +732,83 @@ async def call_ended(request: Request):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------
+# Sleep-aware JARVIS (2026-12-21). With it on, the Watch reads last night's sleep and heart-rate
+# variability from HealthKit each morning, turns them into one word, and says it to the phone
+# over WatchConnectivity; the phone forwards the word here. Only the word crosses, with the day
+# it was read for: no sample leaves the Watch, the phone keeps nothing, and this file stores the
+# one word and its day.
+WATCH_STATE_PATH = STATE_DIR / "watch_state.json"
+WATCH_STATES = ("rested", "normal", "recover")
+# A readiness day begins at four in the morning, on the Watch (`WatchReadiness.dayKey`), so a
+# glance before it does not spend the morning's read. The phone counts with the same function;
+# the bridge keeps the same rule so all three agree on which day a word is today's for.
+WATCH_DAY_STARTS_AT = 4 * 3600
+
+
+def _load_watch_state() -> dict:
+    try:
+        return json.loads(WATCH_STATE_PATH.read_text() or "{}")
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _watch_day(now: float | None = None) -> str:
+    """The current readiness day as the Watch stamps it (`YYYY-MM-DD`)."""
+    moment = time.time() if now is None else now
+    return time.strftime("%Y-%m-%d", time.localtime(moment - WATCH_DAY_STARTS_AT))
+
+
+def _watch_context_line(record: dict, now: float | None = None) -> str:
+    """The line an agent reads as context. Only today's word counts, by the day the Watch read
+    it for, not by when it arrived: a word from an earlier day says nothing about today however
+    late it was delivered, and nothing at all is said until a word arrived."""
+    state = str(record.get("state") or "")
+    day = str(record.get("day") or "")
+    if state not in WATCH_STATES or not day or day != _watch_day(now):
+        return ""
+    if state == "recover":
+        return "The owner woke up low on sleep today (Apple Watch: recover). Keep asks light and few."
+    return f"The owner slept {state} last night (Apple Watch)."
+
+
+@app.post("/watch/state")
+async def watch_state(request: Request):
+    """The phone forwards the Watch's word on how its owner slept, with the day the Watch read
+    it for (`day`, as `WatchReadiness.dayKey` writes it). App Bearer only: an agent never writes
+    it. The latest word is kept; 422 for anything but the three words, and for a word from
+    another day, which is not today's context however late it arrived."""
+    _require_bearer(request)
+    body = json.loads(await request.body() or b"{}")
+    state = str(body.get("state") or "").strip().lower()
+    if state not in WATCH_STATES:
+        raise HTTPException(status_code=422, detail="state must be rested, normal or recover")
+    day = str(body.get("day") or "").strip()
+    if day != _watch_day():
+        raise HTTPException(status_code=422, detail="day must be today's, as the Watch read it (YYYY-MM-DD)")
+    WATCH_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    record = {"state": state, "day": day, "updated_at": int(time.time())}
+    WATCH_STATE_PATH.write_text(json.dumps(record, indent=1))
+    os.chmod(WATCH_STATE_PATH, 0o600)
+    return {"ok": True, "state": state, "day": day, "updated_at": record["updated_at"]}
+
+
+@app.get("/watch/state")
+async def watch_state_get(request: Request, x_bridge_sig: str = Header(default="")):
+    """The latest word and the line an agent reads, for the app (Bearer) or an agent (HMAC).
+    `is_today` is false once the day it was read for has passed."""
+    _auth_dual(request, x_bridge_sig, b"")
+    record = _load_watch_state()
+    updated_at = int(record.get("updated_at") or 0)
+    line = _watch_context_line(record)
+    return {"state": str(record.get("state") or "") or None,
+            "day": str(record.get("day") or "") or None,
+            "updated_at": updated_at or None,
+            "age_s": int(time.time()) - updated_at if updated_at else None,
+            "is_today": bool(line),
+            "context_line": line}
+
+
 @app.post("/schedule")
 async def schedule(request: Request, x_bridge_sig: str = Header(default="")):
     raw = await request.body()

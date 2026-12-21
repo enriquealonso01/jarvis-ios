@@ -61,6 +61,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     private let makeClient: @MainActor () -> (any BotTransport)?
     private let approvals: JarvisApprovalsStore
     private let calls: CallManager
+    /// Hands the Watch's sleep word, and the day it was read for, to the bridge. Injected so a
+    /// test never reaches a server.
+    private let forwardReadiness: @MainActor (WatchReadiness, String) async -> Bool
     private let watcher = AllSessionsRequestWatcher()
     private var loop: Task<Void, Never>?
     /// `start()` ran and `stop()` has not ended it.
@@ -80,11 +83,13 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     init(link: (any WatchLinkSession)? = nil,
          makeClient: @escaping @MainActor () -> (any BotTransport)? = PhoneWatchLink.liveClient,
-         approvals: JarvisApprovalsStore = .shared, calls: CallManager = .shared) {
+         approvals: JarvisApprovalsStore = .shared, calls: CallManager = .shared,
+         forwardReadiness: @escaping @MainActor (WatchReadiness, String) async -> Bool = PhoneWatchLink.postReadiness) {
         self.link = link
         self.makeClient = makeClient
         self.approvals = approvals
         self.calls = calls
+        self.forwardReadiness = forwardReadiness
         super.init()
     }
 
@@ -250,9 +255,34 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             case .mute(let callID, let muted): calls.setMutedFromWatch(callID: callID, muted: muted)
             }
             return .callState(calls.watchCallState)
-        case .snapshot, .voiceNoteResult, .answerResult, .callState:
+        case .readiness(let readiness, let day):
+            // "unknown" is the Watch saying nothing, and a word read for another day says
+            // nothing about today (nor does one a Watch on an older build sends without its
+            // day): each is acknowledged so the Watch stops asking, and neither reaches the
+            // bridge. Today is counted as the Watch counts it, from four in the morning.
+            guard readiness != .unknown, let day, day == WatchReadiness.dayKey(for: Date()) else {
+                return .readinessResult(sent: true)
+            }
+            return .readinessResult(sent: await forwardReadiness(readiness, day))
+        case .snapshot, .voiceNoteResult, .answerResult, .callState, .readinessResult:
             // The phone's own words, echoed back.
             return nil
+        }
+    }
+
+    /// Stores the Watch's sleep word on the bridge, stamped with the day it was read for, for
+    /// the agents to read as context. True when the bridge took it; a phone without a sign-in,
+    /// or a bridge that refused, says false and the Watch keeps the word to try again while its
+    /// day lasts.
+    static func postReadiness(_ readiness: WatchReadiness, day: String) async -> Bool {
+        do {
+            _ = try await JarvisCallEndpoints.bridgeRequest("watch/state", method: "POST",
+                                                            body: ["state": readiness.rawValue, "day": day])
+            return true
+        } catch {
+            JarvisClientLog.record("watch", "readiness not stored: \(HermesConnectionLog.reason(error))",
+                                   path: "/bridge/watch/state")
+            return false
         }
     }
 

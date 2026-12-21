@@ -283,6 +283,48 @@ final class PhoneWatchLinkTests: XCTestCase {
               !reason.isEmpty else { return XCTFail("A refusal is failed with a reason: \(String(describing: refused))") }
     }
 
+    // MARK: Sleep-aware JARVIS
+
+    func testTheWatchsSleepWordIsHandedToTheBridgeAsTheWordAloneAndAnsweredInKind() async {
+        let today = WatchReadiness.dayKey(for: Date())
+        var handed: [(word: WatchReadiness, day: String)] = []
+        let link = PhoneWatchLink(link: nil, makeClient: { nil }, approvals: emptyBox(), calls: idleCalls(),
+                                  forwardReadiness: { word, day in handed.append((word, day)); return word != .recover })
+
+        let rested = await link.handle(.readiness(.rested, day: today))
+        XCTAssertEqual(rested, .readinessResult(sent: true))
+        XCTAssertEqual(handed.map { $0.word }, [.rested], "The word alone crosses: nothing is read from the host for it")
+        XCTAssertEqual(handed.map { $0.day }, [today], "Stamped with the day it was read for")
+
+        // A bridge that would not take it is not reported as taken: the Watch says it again.
+        let refused = await link.handle(.readiness(.recover, day: today))
+        XCTAssertEqual(refused, .readinessResult(sent: false))
+
+        // "unknown" is the Watch saying nothing: acknowledged, and never handed over.
+        let nothing = await link.handle(.readiness(.unknown, day: today))
+        XCTAssertEqual(nothing, .readinessResult(sent: true))
+        XCTAssertEqual(handed.count, 2)
+
+        let echo = await link.handle(.readinessResult(sent: true))
+        XCTAssertNil(echo, "The phone's own word, echoed back, is dropped")
+    }
+
+    func testAWordReadForAnotherDayIsNotTodaysContextAndTheWatchIsToldToStopAsking() async {
+        var handed: [WatchReadiness] = []
+        let link = PhoneWatchLink(link: nil, makeClient: { nil }, approvals: emptyBox(), calls: idleCalls(),
+                                  forwardReadiness: { word, _ in handed.append(word); return true })
+
+        // Kept on the Watch while the iPhone was out of reach yesterday, and said this morning.
+        let yesterday = WatchReadiness.dayKey(for: Date().addingTimeInterval(-26 * 3600))
+        let stale = await link.handle(.readiness(.recover, day: yesterday))
+        XCTAssertEqual(stale, .readinessResult(sent: true), "Acknowledged, so the Watch stops asking: retrying would never make it today's")
+        // A Watch on an older build sends no day at all.
+        let unstamped = await link.handle(.readiness(.rested, day: nil))
+        XCTAssertEqual(unstamped, .readinessResult(sent: true))
+
+        XCTAssertTrue(handed.isEmpty, "Neither reaches the bridge, which would stamp what arrives as now and make an old word today's")
+    }
+
     // MARK: Lifecycle
 
     func testWithNoPairedWatchNoLoopStarts() async {
