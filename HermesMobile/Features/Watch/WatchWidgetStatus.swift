@@ -81,4 +81,10 @@ enum WatchDeepLink: Hashable, Sendable {
         default: return nil
         }
     }
+
+    /// The place a tap from outside the screens opens (the Smart Stack widget's), or nil while a
+    /// JARVIS call holds the wrist, ringing or live: the Action button's rule (`WatchControlAction`).
+    /// Nothing opens under a call, and the tap is not kept for after it: kept, it would open
+    /// dictation by itself minutes later, when the call ended and the note screen it wrote showed.
+    func opening(onCall: Bool) -> WatchDeepLink? { onCall ? nil : self }
 }

@@ -292,9 +292,10 @@ final class WatchModel {
 
     /// Where the Smart Stack widget's tap lands: the requests when some wait, else the quick
     /// note, on the microphone. With no chat marked a note has nowhere to go, so the tap lands
-    /// on home, where one is picked.
+    /// on home, where one is picked. A JARVIS call holds the wrist, as it does for the Action
+    /// button: nothing opens under it, and the tap is not kept for after it.
     func open(_ target: WatchDeepLink?) {
-        guard let target else { return }
+        guard let target = target?.opening(onCall: WatchCallCenter.shared.tracked != nil) else { return }
         switch target {
         case .requests: stack = [.requests]
         case .note:

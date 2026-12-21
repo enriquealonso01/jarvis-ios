@@ -58,4 +58,14 @@ final class WatchWidgetStatusTests: XCTestCase {
         XCTAssertNil(WatchDeepLink(url: URL(string: "jarvis-watch://teleport")!))
         XCTAssertEqual(WatchDeepLink(url: URL(string: "JARVIS-WATCH://REQUESTS")!), .requests, "Schemes and hosts are case-insensitive")
     }
+
+    func testACallHoldsTheWristSoATapOpensNothingAndIsNotKeptForAfterIt() {
+        // Ringing, taken here or followed from the phone: the Action button's rule is a widget
+        // tap's too. Kept, the tap would write the note screen under the call, and open dictation
+        // by itself minutes later, when the call ended and that screen appeared.
+        for link in [WatchDeepLink.home, .requests, .note] {
+            XCTAssertNil(link.opening(onCall: true), "The stack stays as it is, and no dictation is asked for")
+            XCTAssertEqual(link.opening(onCall: false), link)
+        }
+    }
 }

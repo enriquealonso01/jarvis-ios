@@ -92,9 +92,12 @@ the call on its speaker. The call screen says so the first time.
   wait for the iPhone, else Home (`jarvis-watch://requests` /
   `jarvis-watch://note` / `jarvis-watch://home`, `.onOpenURL` in
   `RootView`); with no chat marked the note cannot open, and the tap lands
-  on Home. Without the App Group attached to both App IDs (a manual
-  portal step; `beta` drops it and says so) the widget reads zeros and stays
-  calm.
+  on Home. During a JARVIS call a tap opens nothing and is not kept for
+  after it (`WatchDeepLink.opening(onCall:)`, the Action button's rule):
+  kept, it would write the note screen under the call and open dictation
+  by itself when the call ended. Without the App Group attached to both
+  App IDs (a manual portal step; `beta` drops it and says so) the widget
+  reads zeros and stays calm.
 - **Settings. Sleep-aware JARVIS.** Off by default, and while it is off
   nothing is read from HealthKit. Turning it on asks to read sleep analysis
   and heart-rate variability once (`NSHealthShareUsageDescription`; the
@@ -265,14 +268,15 @@ deploy step is the maintainer's to run.
 Phone side, in `HermesMobileTests`: `WatchWireTests`,
 `WatchRequestsStoreTests`, `AllSessionsRequestWatcherTests`,
 `CallManagerWatchTests`, `PhoneWatchLinkTests`, `WatchNoteFlowTests` (the
-dictation retry, an ask while the screen is up or the microphone open, the
-confirm screen's states, the Action button guard), `WatchReadinessTests`
-(the rule from a night's stages, and when the day's read is spent) and
-`WatchWidgetStatusTests` (the counts and where a tap lands). They stand in for
-`WCSession` and never reach the bridge or CallKit. Do not send a
-`hello(watchToken:)` or call `registerWatchToken` in a test: both write the
-token to `UserDefaults` and can POST to the production bridge. A test that
-calls `PhoneWatchLink.start()` ends with `await link.stop()` before it
+dictation retry, an ask while the screen is up or the microphone open, a
+note whose screen a back swipe took, the confirm screen's states, the
+Action button guard), `WatchReadinessTests` (the rule from a night's
+stages, and when the day's read is spent) and `WatchWidgetStatusTests`
+(the counts, where a tap lands, and that a call holds the wrist). They
+stand in for `WCSession` and never reach the bridge or CallKit. Do not send
+a `hello(watchToken:)` or call `registerWatchToken` in a test: both write
+the token to `UserDefaults` and can POST to the production bridge. A test
+that calls `PhoneWatchLink.start()` ends with `await link.stop()` before it
 returns: the loop `start()` begins otherwise outlives an async test, which
 crashed the run when a test left it running. The bridge's own routes have
 unittests beside `main.py` (`test_watch_state.py`).
