@@ -232,6 +232,9 @@ final class WatchModel {
         // room for the first on the list.
         let marked = sessions.first { $0.id == selectedSessionID } ?? sessions.first
         if marked != selectedSession { select(marked, quietly: true) }
+        // A poll snapshot that arrived while a note was being written can leave no chat marked:
+        // Send follows it, instead of staying live with nowhere for the note to go.
+        noteFlow.hasChat = marked != nil
         let arrivals = store.arrivals(in: snapshot.requests)
         store.apply(snapshot.requests)
         persistRequests()
@@ -430,6 +433,9 @@ final class WatchModel {
             // The words stay, with the phone's reason, to be changed and sent again.
             noteFlow.refused(reason)
             WKInterfaceDevice.current().play(.failure)
+            // A screen swiped away kept this flow for the answer to land on; with nothing showing
+            // the refusal, home says it, as it does for a refused note from the outbox.
+            if stack.last != .note { notice = reason }
         }
     }
 

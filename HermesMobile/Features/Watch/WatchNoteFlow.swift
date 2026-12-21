@@ -80,8 +80,12 @@ struct WatchNoteFlow: Equatable {
 
     var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// Whether Send can go now.
-    var canSend: Bool { phase == .editing && !trimmed.isEmpty }
+    /// Whether Send can go now. With no chat marked there is nowhere for the note to go, so a
+    /// poll snapshot that arrived while composing does not leave a Send that does nothing.
+    var canSend: Bool { phase == .editing && !trimmed.isEmpty && hasChat }
+
+    /// False while no chat is marked for the note to go to.
+    var hasChat = true
 
     /// Starts a send. False for nothing to send, or for one already on its way.
     @discardableResult

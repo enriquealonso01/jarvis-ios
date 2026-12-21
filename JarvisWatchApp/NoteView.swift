@@ -32,7 +32,7 @@ struct NoteView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.extraLarge)
-                    .disabled(!model.noteFlow.canSend)
+                    .disabled(!model.noteFlow.canSend || !model.noteFlow.hasChat)
                     Button(role: .cancel) { model.cancelNote() } label: {
                         Text("Cancel").frame(maxWidth: .infinity)
                     }
@@ -83,6 +83,12 @@ struct NoteView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+            } else {
+                // No chat marked yet (a poll snapshot with none arrived while composing): say so,
+                // rather than the line vanishing under a Send that cannot go.
+                Text("No chat yet")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             TextField("Your note", text: draft, axis: .vertical)
                 .lineLimit(3...8)
