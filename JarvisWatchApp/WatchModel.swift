@@ -505,12 +505,17 @@ final class WatchModel {
     /// Today's word on how the owner slept, once the morning's read gave one.
     var todayReadiness: WatchReadiness? { readiness == .unknown ? nil : readiness }
 
-    /// Reads last night once a day: the first time the Watch shows after four in the morning.
-    /// The word is kept until the phone says the bridge took it.
+    /// Reads last night once a day: the first time the Watch shows once the night is plausibly
+    /// over (`WatchReadiness.nightIsFinished`). A glance at five after four hours asleep does
+    /// not spend the day's word on `recover`; unread, the next open after a finished night reads
+    /// it. The word is kept until the phone says the bridge took it.
     private func readToday() async {
-        let day = WatchReadiness.dayKey(for: Date())
-        guard sleepAware, readinessDay != day else { return }
-        let night = await sleep.lastNight()
+        let now = Date()
+        let day = WatchReadiness.dayKey(for: now)
+        // Before four nothing is asked of HealthKit at all: whatever it says, the night is not read.
+        guard sleepAware, readinessDay != day, WatchReadiness.isLateEnoughToRead(now) else { return }
+        let night = await sleep.lastNight(now: now)
+        guard WatchReadiness.nightIsFinished(night, now: now) else { return }
         readinessDay = day
         readiness = WatchReadiness.derive(from: night)
         if readiness != .unknown { pendingReadiness = readiness }

@@ -21,6 +21,10 @@ struct WatchSleepNight: Equatable, Sendable {
     var restorative: TimeInterval
     /// The night's average heart-rate variability (SDNN) in milliseconds; nil when none was recorded.
     var hrv: Double?
+    /// When the night's first sleep began, and when its last sleep ended. Nil when nothing was
+    /// recorded; what tells whether the night is still going (`WatchReadiness.nightIsFinished`).
+    var firstAsleep: Date? = nil
+    var lastAsleepEnd: Date? = nil
 
     static let none = WatchSleepNight(asleep: 0, restorative: 0, hrv: nil)
 
@@ -45,9 +49,39 @@ extension WatchReadiness {
         return .normal
     }
 
+    /// Before this hour nothing is read, whatever the night holds: the owner is most likely
+    /// still asleep, and the night is still being written.
+    static let earliestReadHour = 4
+    /// A night fewer than this many hours long by the clock is still going: a read now would
+    /// spend the day's one word on a few hours of sleep.
+    static let shortestFinishedNight: TimeInterval = 5 * 3600
+    /// The last sleep must be this far behind before the night counts as over: asleep until a
+    /// moment ago is a night still going, even a long one.
+    static let settledAfterSleep: TimeInterval = 15 * 60
+
+    /// Whether the day is old enough to read at all. Asked before anything is asked of HealthKit,
+    /// so a glance before four costs no query.
+    static func isLateEnoughToRead(_ now: Date, calendar: Calendar = .current) -> Bool {
+        calendar.component(.hour, from: now) >= earliestReadHour
+    }
+
+    /// Whether the night is plausibly over, so the day's one read is worth spending now. The
+    /// word it gives is the whole day's (`readinessDay`), so one read at five after four hours
+    /// asleep would say `recover` until midnight; left unread, the next open after a finished
+    /// night reads it. A night nothing was recorded for is over whenever it is late enough: the
+    /// read is spent on `unknown` rather than asked of HealthKit all day.
+    static func nightIsFinished(_ night: WatchSleepNight, now: Date, calendar: Calendar = .current) -> Bool {
+        guard isLateEnoughToRead(now, calendar: calendar) else { return false }
+        guard let first = night.firstAsleep, let lastEnd = night.lastAsleepEnd else { return true }
+        return now.timeIntervalSince(first) >= shortestFinishedNight
+            && now.timeIntervalSince(lastEnd) >= settledAfterSleep
+    }
+
     /// The day a morning's read belongs to, kept so one is read a day: the calendar date counted
     /// from four in the morning, so a glance at two does not have a half-finished night read and
-    /// the real one skipped.
+    /// the real one skipped. It is also the stamp a word crosses with (`WatchMessage.readiness`):
+    /// a word is today's context only on its own day, and the phone, the bridge and this file
+    /// all count a day from the same hour.
     static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
         let shifted = calendar.date(byAdding: .hour, value: -4, to: date) ?? date
         let parts = calendar.dateComponents([.year, .month, .day], from: shifted)
