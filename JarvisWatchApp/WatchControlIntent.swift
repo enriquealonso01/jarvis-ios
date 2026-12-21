@@ -18,7 +18,16 @@ enum JarvisWatchTarget: String, AppEnum {
 struct DictateNoteIntent: OpenIntent {
     static var title: LocalizedStringResource = "Dictate note"
 
-    var target: JarvisWatchTarget = .note
+    /// `OpenIntent` requires its target to be a parameter; the one control there is opens the
+    /// note, so it is set here and nothing is asked of the owner. The parameter's own
+    /// initializer is the one the `@Parameter(title:)` form uses, found by inference.
+    @Parameter(title: "Voice note")
+    var target: JarvisWatchTarget
+
+    init() {
+        _target = .init(title: "Voice note")
+        target = .note
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult {
