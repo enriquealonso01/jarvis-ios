@@ -26,11 +26,13 @@ final class WatchWidgetStatusTests: XCTestCase {
         XCTAssertTrue(WatchWidgetStatus.load(from: defaults).isEmpty)
     }
 
-    func testATapOpensTheRequestsWhenSomeWaitElseHomeWhereTheNotesAreListed() {
-        XCTAssertEqual(WatchWidgetStatus(requests: 1, notesWaiting: 3).destination, .requests)
+    func testATapOpensTheRequestsWhenSomeWaitElseTheQuickNoteElseHome() {
+        XCTAssertEqual(WatchWidgetStatus(requests: 1, notesWaiting: 3).destination, .requests,
+                       "A widget has one tap, and requests come first")
         XCTAssertEqual(WatchWidgetStatus(requests: 2).destination, .requests)
-        XCTAssertEqual(WatchWidgetStatus(notesWaiting: 1).destination, .home)
-        XCTAssertEqual(WatchWidgetStatus().destination, .home)
+        XCTAssertEqual(WatchWidgetStatus(notesWaiting: 1).destination, .note,
+                       "Notes waiting for the iPhone: the quick note, which opens on the microphone")
+        XCTAssertEqual(WatchWidgetStatus().destination, .home, "Nothing waits: home")
     }
 
     func testWithoutTheAppGroupTheDefaultsAreTheAppsOwnSoNothingReadsNil() {
@@ -42,10 +44,11 @@ final class WatchWidgetStatusTests: XCTestCase {
     // MARK: Links
 
     func testALinkNamesItsScreenAndSurvivesTheScheme() {
-        for link in [WatchDeepLink.home, .requests] {
+        for link in [WatchDeepLink.home, .requests, .note] {
             XCTAssertEqual(WatchDeepLink(url: link.url), link)
         }
         XCTAssertEqual(WatchDeepLink.requests.url.absoluteString, "jarvis-watch://requests")
+        XCTAssertEqual(WatchDeepLink.note.url.absoluteString, "jarvis-watch://note")
         XCTAssertEqual(WatchDeepLink.home.url.absoluteString, "jarvis-watch://home")
     }
 

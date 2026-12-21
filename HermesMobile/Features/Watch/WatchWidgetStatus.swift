@@ -22,9 +22,13 @@ struct WatchWidgetStatus: Equatable, Sendable {
         self.notesWaiting = notesWaiting
     }
 
-    /// Where a tap takes the Watch app: the requests when some wait; else home, where the notes
-    /// the iPhone could not take yet are listed.
-    var destination: WatchDeepLink { requests > 0 ? .requests : .home }
+    /// Where a tap takes the Watch app: the requests when some wait (a widget has one tap), else
+    /// the quick note, which opens on the microphone, when notes wait for the iPhone; home when
+    /// nothing does.
+    var destination: WatchDeepLink {
+        if requests > 0 { return .requests }
+        return notesWaiting > 0 ? .note : .home
+    }
 
     func save(to defaults: UserDefaults) {
         defaults.set(requests, forKey: Self.requestsKey)
@@ -48,12 +52,22 @@ struct WatchWidgetStatus: Equatable, Sendable {
 enum WatchDeepLink: Hashable, Sendable {
     case home
     case requests
+    /// The quick note, which opens on the microphone.
+    case note
 
     static let scheme = "jarvis-watch"
 
+    /// The link's host, which is what the app reads.
+    private var name: String {
+        switch self {
+        case .home: return "home"
+        case .requests: return "requests"
+        case .note: return "note"
+        }
+    }
+
     var url: URL {
         // A scheme and a constant host: this cannot fail to parse.
-        let name = self == .requests ? "requests" : "home"
         return URL(string: "\(Self.scheme)://\(name)") ?? URL(string: "\(Self.scheme)://home")!
     }
 
@@ -63,6 +77,7 @@ enum WatchDeepLink: Hashable, Sendable {
         switch url.host?.lowercased() {
         case "home", nil, "": self = .home
         case "requests": self = .requests
+        case "note": self = .note
         default: return nil
         }
     }

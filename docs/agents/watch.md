@@ -66,9 +66,11 @@ the call on its speaker. The call screen says so the first time.
   from the `WatchAppGroupIdentifier` Info.plist key) and calls
   `WidgetCenter.shared.reloadAllTimelines()` when they change; the extension
   reads nothing else, no phone, no HealthKit, no network. A tap opens the
-  requests when some wait, else Home, where the waiting notes are listed
-  (`jarvis-watch://requests` / `jarvis-watch://home`, `.onOpenURL` in
-  `RootView`). Without the App Group attached to both App IDs (a manual
+  requests when some wait, else the quick note on the microphone when notes
+  wait for the iPhone, else Home (`jarvis-watch://requests` /
+  `jarvis-watch://note` / `jarvis-watch://home`, `.onOpenURL` in
+  `RootView`); with no chat marked the note cannot open, and the tap lands
+  on Home. Without the App Group attached to both App IDs (a manual
   portal step; `beta` drops it and says so) the widget reads zeros and stays
   calm.
 - **Settings. Sleep-aware JARVIS.** Off by default, and while it is off

@@ -282,12 +282,15 @@ final class WatchModel {
         }
     }
 
-    /// Where the Smart Stack widget's tap lands: the requests when some wait, else home, where
-    /// the notes waiting for the iPhone are listed.
+    /// Where the Smart Stack widget's tap lands: the requests when some wait, else the quick
+    /// note, on the microphone. With no chat marked a note has nowhere to go, so the tap lands
+    /// on home, where one is picked.
     func open(_ target: WatchDeepLink?) {
         guard let target else { return }
         switch target {
         case .requests: stack = [.requests]
+        case .note:
+            if !openNote() { stack = [] }
         case .home: stack = []
         }
     }
@@ -302,13 +305,16 @@ final class WatchModel {
         if !quietly { WKInterfaceDevice.current().play(.click) }
     }
 
-    /// Opens the note screen, which dictates at once. A chat has to be marked for it.
-    func openNote() {
-        guard selectedSession != nil else { return }
+    /// Opens the note screen, which dictates at once. A chat has to be marked for it: false,
+    /// and nothing opens, when none is.
+    @discardableResult
+    func openNote() -> Bool {
+        guard selectedSession != nil else { return false }
         WKInterfaceDevice.current().play(.start)
         noteFlow = WatchNoteFlow()
         dictation.ask()
         pushNoteScreen()
+        return true
     }
 
     /// Takes a waiting note back into the note screen, where it can be changed, sent again or
