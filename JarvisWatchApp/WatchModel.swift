@@ -365,10 +365,7 @@ final class WatchModel {
     /// The system dictation's words. Nothing dictated, or its own cancel, closes the screen with
     /// no draft.
     private func dictated(_ words: String?) {
-        guard noteFlow.dictated(words) else {
-            closeNote()
-            return
-        }
+        if !noteFlow.dictated(words) { closeNote() }
     }
 
     /// Sends the note through the phone. A phone out of reach keeps it; otherwise the screen
