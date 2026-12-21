@@ -72,7 +72,7 @@ struct NoteView: View {
         .onDisappear { model.noteScreenGone() }
         // Already showing when the Action button or the widget asked again: appearing again is
         // not what tells this screen, the ask's number is.
-        .onChange(of: model.noteRequest) { model.noteScreenAppeared() }
+        .onChange(of: model.noteRequest) { _, _ in model.noteScreenAppeared() }
     }
 
     /// The words, in a box to change them in, under the chat they go to.
