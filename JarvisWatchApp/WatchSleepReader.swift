@@ -58,8 +58,7 @@ final class WatchSleepReader {
                 var night = WatchSleepNight.none
                 for sample in samples ?? [] {
                     guard let sample = sample as? HKCategorySample,
-                          let raw = UInt(exactly: sample.value),
-                          let stage = HKCategoryValueSleepAnalysis(rawValue: raw),
+                          let stage = HKCategoryValueSleepAnalysis(rawValue: sample.value),
                           HKCategoryValueSleepAnalysis.allAsleepValues.contains(stage) else { continue }
                     let length = sample.endDate.timeIntervalSince(sample.startDate)
                     night.asleep += length
