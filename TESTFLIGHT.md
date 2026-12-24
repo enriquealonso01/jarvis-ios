@@ -1,5 +1,7 @@
 # TestFlight
 
+> JARVIS: since 2026-12-24 TestFlight builds are made on Xcode Cloud, started with `ios-release` on the JARVIS host. What follows describes the GitHub release, which stays as the fallback. See [docs/xcode-cloud.md](docs/xcode-cloud.md).
+
 Maintainer-only release procedures. Uploads, tester invitations, and App Store
 Connect changes require an explicit owner request. Contributors only need
 [DEVELOPMENT.md](DEVELOPMENT.md).

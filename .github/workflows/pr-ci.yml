@@ -12,7 +12,14 @@
 # runs and passes when the tooling tests passed and the suite either succeeded
 # or was legitimately skipped.
 #
-# Uses no repository secrets, so PRs from forks get green CI too.
+# Since 2026-12-24 a pull request from a branch of this repository is built and tested on
+# Xcode Cloud first (job "Xcode Cloud", ci/xcloud_check.py), because GitHub's Mac runner was
+# often not there when a pull request needed it. Xcode Cloud minutes are limited, so that job
+# keeps a daily allowance and hands the pull request to the GitHub macOS job below whenever
+# Xcode Cloud cannot take it. Pushes to v3 and manual runs still use the GitHub macOS job.
+#
+# Only the Xcode Cloud job reads repository secrets (the App Store Connect key). A fork's pull
+# request gets none, skips that job and runs on the GitHub macOS runner, so it gets green CI too.
 #
 # Code signing is disabled (CODE_SIGNING_ALLOWED=NO) — fine for compile/test
 # runs per TESTFLIGHT.md; the "simulator installs must be signed" rule applies
@@ -137,10 +144,46 @@ jobs:
             echo "run_ios=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # One build of the Xcode Cloud workflow "Pull Request Check" for this pull request's branch.
+  # The job only starts it and waits (the build runs on Apple's Mac, not here), and gives one
+  # verdict: passed (the gate needs nothing else), failed (the gate fails), or fallback (no
+  # allowance left, or Xcode Cloud's own trouble: the macOS job below runs the suite instead).
+  cloud:
+    name: Xcode Cloud
+    needs: changes
+    if: >-
+      needs.changes.outputs.run_ios == 'true' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    outputs:
+      verdict: ${{ steps.check.outputs.verdict }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Build and test on Xcode Cloud
+        id: check
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || python3 -m pip install --quiet pyjwt cryptography
+          python3 ci/xcloud_check.py --branch "${HEAD_REF}" --sha "${HEAD_SHA}"
+
   test:
     name: Build and Test
-    needs: changes
-    if: needs.changes.outputs.run_ios == 'true'
+    needs: [changes, cloud]
+    # A push or a manual run: always. A pull request: only when Xcode Cloud gave no verdict of
+    # its own (its job was skipped for a fork, said fallback, or broke).
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.run_ios == 'true' &&
+      (github.event_name != 'pull_request' ||
+       (needs.cloud.outputs.verdict != 'passed' && needs.cloud.outputs.verdict != 'failed'))
     runs-on: xcode-27
     timeout-minutes: 90
 
@@ -369,7 +412,7 @@ jobs:
 
   gate:
     name: CI Gate
-    needs: [changes, test, tooling]
+    needs: [changes, cloud, test, tooling]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -378,6 +421,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "changes: ${{ needs.changes.result }}"
+          echo "cloud: ${{ needs.cloud.result }} (verdict: ${{ needs.cloud.outputs.verdict || 'none' }})"
           echo "test: ${{ needs.test.result }}"
           echo "tooling: ${{ needs.tooling.result }}"
           if [[ "${{ needs.changes.result }}" != "success" ]]; then
@@ -388,7 +432,18 @@ jobs:
             echo "Tooling tests did not pass — failing the gate." >&2
             exit 1
           fi
-          case "${{ needs.test.result }}" in
-            success|skipped) echo "Gate passed." ;;
-            *) echo "Build and Test did not pass — failing the gate." >&2; exit 1 ;;
+          if [[ "${{ needs.changes.outputs.run_ios }}" != "true" ]]; then
+            echo "Docs or scripts only: no build needed. Gate passed."
+            exit 0
+          fi
+          # Xcode Cloud's verdict stands when it gave one. Without one, the macOS job decides.
+          case "${{ needs.cloud.outputs.verdict }}" in
+            passed) echo "Xcode Cloud built and tested this commit. Gate passed."; exit 0 ;;
+            failed) echo "Xcode Cloud built and tested this commit and it failed — failing the gate." >&2; exit 1 ;;
           esac
+          if [[ "${{ needs.test.result }}" == "success" ]]; then
+            echo "Gate passed."
+          else
+            echo "Build and Test did not pass — failing the gate." >&2
+            exit 1
+          fi
