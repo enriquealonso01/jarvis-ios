@@ -9,9 +9,11 @@ request's branch through the App Store Connect API, waits for it, prints what fa
 writes one word to the job's output `verdict`:
 
     passed    Xcode Cloud built and tested this commit: the gate needs nothing else.
-    failed    Xcode Cloud built or tested it and something failed: the gate fails.
-    fallback  Xcode Cloud could not be used (no allowance left, no key, its own trouble):
-              the GitHub macOS job runs the suite instead, as it did before.
+    failed    Xcode Cloud built or tested it and it is broken (compiler errors, or more than
+              a few failed tests): the gate fails.
+    fallback  Xcode Cloud could not be used (no allowance left, no key, its own trouble), or
+              only a few tests failed there, which may be one flaky test: the GitHub macOS job
+              runs the suite, as it did before, and its result stands.
 
 The allowance. The Apple Developer membership includes 25 Xcode Cloud hours per billing cycle,
 shared with the TestFlight release workflow, and Xcode Cloud has no daily limit of its own. So
@@ -158,7 +160,12 @@ def typical_minutes(history, default=None):
 
 
 def describe_failures(issues, test_results, limit=25):
-    """The lines worth printing for a failed action: compiler errors, then failed tests."""
+    """The lines worth printing for a failed action: compiler errors, then failed tests.
+
+    They are shaped like xcodebuild's own ("file:line: error: ..." and "Test case 'X.y()'
+    failed"), because that is what the tools that read a failed PR CI job look for
+    (`ios-ci-wait` on the JARVIS host).
+    """
     lines = []
     for issue in issues:
         attributes = issue.get("attributes", {})
@@ -167,18 +174,39 @@ def describe_failures(issues, test_results, limit=25):
         source = attributes.get("fileSource") or {}
         where = f"{source.get('path')}:{source.get('lineNumber')}: " if source.get("path") else ""
         message = " ".join((attributes.get("message") or "").split())
-        line = f"{where}{message}"[:500]
-        if line and line not in lines:
+        line = f"{where}error: {message}"[:500]
+        if message and line not in lines:
             lines.append(line)
     for result in test_results:
         attributes = result.get("attributes", {})
         if attributes.get("status") not in ("FAILURE", "MIXED"):
             continue
         message = " ".join((attributes.get("message") or "").split())
-        line = f"FAILED {attributes.get('className')}.{attributes.get('name')}: {message}"[:500]
+        line = f"Test case '{attributes.get('className')}.{attributes.get('name')}' failed: {message}"[:500]
         if line not in lines:
             lines.append(line)
     return lines[:limit]
+
+
+FLAKY_LIMIT = 3
+
+
+def judge_failure(errors, failed_tests):
+    """("failed" or "fallback", why) for a build Xcode Cloud reports as failed.
+
+    A compiler error, or more than a few failed tests, is this commit's fault: `failed`. A
+    handful of failed tests and nothing else may be one flaky test (this suite has some), and a
+    second Xcode Cloud run would spend the allowance to find out, so the GitHub macOS job runs
+    the suite once more and its result stands: `fallback`.
+    """
+    if errors:
+        return "failed", f"{errors} build error{'s' if errors != 1 else ''}"
+    if 0 < failed_tests <= FLAKY_LIMIT:
+        return "fallback", (f"{failed_tests} test{'s' if failed_tests != 1 else ''} failed on Xcode Cloud; "
+                            "the GitHub macOS job runs the suite again to tell a flaky test from a broken one")
+    if failed_tests:
+        return "failed", f"{failed_tests} tests failed"
+    return "failed", "the build failed"
 
 
 # ------------------------------------------------------------------------------ App Store Connect
@@ -284,17 +312,26 @@ def git_reference(repository, branch, patience=150):
 
 
 def failures_of(run_id):
-    lines = []
+    """(lines to print, number of build errors, number of failed tests) of a failed build."""
+    lines, errors, tests = [], 0, 0
     status, payload = api("GET", f"/ciBuildRuns/{run_id}/actions")
     for action in (payload.get("data", []) if status == 200 else []):
         if action["attributes"].get("completionStatus") in ("SUCCEEDED", None):
             continue
         lines.append(f"Failed: {action['attributes'].get('name')}")
         _, issues = api("GET", f"/ciBuildActions/{action['id']}/issues?limit=200")
-        _, results = api("GET", f"/ciBuildActions/{action['id']}/testResults?limit=200")
-        lines += describe_failures(issues.get("data", []) if isinstance(issues, dict) else [],
-                                   results.get("data", []) if isinstance(results, dict) else [])
-    return lines
+        failed, path = [], f"/ciBuildActions/{action['id']}/testResults?limit=200"
+        while path:
+            status, page = api("GET", path)
+            if status != 200:
+                break
+            failed += [r for r in page.get("data", []) if r.get("attributes", {}).get("status") in ("FAILURE", "MIXED")]
+            path = (page.get("links") or {}).get("next")
+        found = issues.get("data", []) if isinstance(issues, dict) else []
+        errors += sum(1 for i in found if i.get("attributes", {}).get("issueType") == "ERROR")
+        tests += len(failed)
+        lines += describe_failures(found, failed, limit=60)
+    return lines, errors, tests
 
 
 # ------------------------------------------------------------------------------ the check
@@ -390,13 +427,14 @@ def check(branch, sha, budget_only=False):
             return finish("passed", f"build {number}, {minutes:.0f} min")
         if outcome != "FAILED":
             return finish("fallback", f"Xcode Cloud build {number} ended as {outcome}")
-        lines = failures_of(run["id"])
+        lines, errors, failed_tests = failures_of(run["id"])
         for line in lines:
-            say("  " + line)
+            say(line)
             summary("  - " + line)
         if not lines:
-            say("  No error lines came back from the API: see the build's own check on this pull request.")
-        return finish("failed", f"build {number}")
+            say("No error lines came back from the API: see the build's own check on this pull request.")
+        verdict, why = judge_failure(errors, failed_tests)
+        return finish(verdict, f"build {number}: {why}")
     except Unusable as error:
         return finish("fallback", str(error))
     except Exception as error:  # a bug here must never block a pull request

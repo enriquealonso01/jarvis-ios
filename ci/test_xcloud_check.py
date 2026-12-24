@@ -91,9 +91,19 @@ class FailureReportTests(unittest.TestCase):
                             "message": "XCTAssertEqual failed"}},
         ]
         self.assertEqual(x.describe_failures(issues, results), [
-            "JarvisWatchApp/HomeView.swift:12: cannot find 'Foo' in scope",
-            "FAILED WatchWireTests.testRoundTrip(): XCTAssertEqual failed",
+            "JarvisWatchApp/HomeView.swift:12: error: cannot find 'Foo' in scope",
+            "Test case 'WatchWireTests.testRoundTrip()' failed: XCTAssertEqual failed",
         ])
+
+
+class JudgeTests(unittest.TestCase):
+    def test_a_few_failed_tests_go_to_github_and_errors_or_many_tests_fail(self):
+        self.assertEqual(x.judge_failure(0, 1)[0], "fallback")
+        self.assertEqual(x.judge_failure(0, x.FLAKY_LIMIT)[0], "fallback")
+        self.assertEqual(x.judge_failure(0, x.FLAKY_LIMIT + 1)[0], "failed")
+        self.assertEqual(x.judge_failure(2, 0)[0], "failed")
+        self.assertEqual(x.judge_failure(1, 1)[0], "failed")
+        self.assertEqual(x.judge_failure(0, 0)[0], "failed")
 
 
 class NoKeyTests(unittest.TestCase):

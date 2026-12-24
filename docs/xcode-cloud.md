@@ -40,13 +40,22 @@ The constants live in two places and must stay equal: `ci/xcloud_check.py` here,
 `ci/xcloud_check.py` gives one verdict, which the "CI Gate" job reads:
 
 - `passed`: Xcode Cloud built and tested the pull request's head commit. The gate passes.
-- `failed`: it built or tested it and something failed. The failures are printed in the job
-  log and its summary, and Xcode Cloud's own check on the pull request has the full log.
-- `fallback`: Xcode Cloud could not be used. The GitHub macOS job decides.
+- `failed`: it built or tested it and the commit is broken: compiler errors, or more than three
+  failed tests. The failures are printed in the job log and its summary, and Xcode Cloud's own
+  check on the pull request has the full log.
+- `fallback`: Xcode Cloud could not be used, or one to three tests failed there. A few failed
+  tests may be one flaky test, and a second Xcode Cloud run would spend the allowance to find
+  out, so the GitHub macOS job runs the suite and its result stands.
 
 It tests the head commit of the pull request's branch, on an iPhone 17 simulator with the
 scheme's own test settings. `ci_scripts/ci_post_xcodebuild.sh` runs the String Catalog check
 after the build for testing, so a missing key fails there as it does on GitHub.
+
+Xcode Cloud builds the tests on one machine and runs them on another that has no copy of the
+repository. Some unit tests read files from the source tree at run time (the recorded host
+replies in `HermesMobileTests/Fixtures`, the String Catalogs, `HERMES_AGENT_TESTED_SHA`), so
+`ci_scripts/ci_pre_xcodebuild.sh` puts the commit's sources back on the test machine, from
+GitHub, before the tests run. It relies on the repository being public.
 
 A pull request from a fork gets no secrets, skips the Xcode Cloud job, and runs on GitHub.
 
