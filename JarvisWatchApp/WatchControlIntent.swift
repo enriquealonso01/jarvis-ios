@@ -28,79 +28,28 @@ enum JarvisWatchTarget: String, AppEnum {
     }
 }
 
-/// What the Action button runs. The system brings the Watch app to the front to perform it, cold
-/// or warm, and the app opens its note screen. The widget extension compiles this file too, as
-/// opening the app requires, and has nothing of it to run: `WatchControlOpener` is how the intent
-/// reaches the app's model, which the extension does not hold.
-struct DictateNoteIntent: OpenIntent {
-    static var title: LocalizedStringResource = "Dictate note"
+/// What the Action button's controls run, each with its own place. The system brings the Watch app
+/// to the front to perform it, cold or warm, and the app opens that screen. The widget extension
+/// compiles this file too, as opening the app requires, and has nothing of it to run:
+/// `WatchControlOpener` is how the intent reaches the app's model, which the extension does not
+/// hold. One intent serves every place because App Intents takes a single `OpenIntent` for each
+/// type of target.
+struct OpenJarvisIntent: OpenIntent {
+    static var title: LocalizedStringResource = "JARVIS screens"
 
-    /// `OpenIntent` requires its target to be a parameter; each intent here has its own place, so
-    /// it is set here and nothing is asked of the owner. The parameter's own initializer is the
-    /// one the `@Parameter(title:)` form uses, found by inference.
-    @Parameter(title: "Voice note")
+    /// The parameter's own initializer is the one the `@Parameter(title:)` form uses, found by
+    /// inference.
+    @Parameter(title: "JARVIS screens")
     var target: JarvisWatchTarget
 
     init() {
-        _target = .init(title: "Voice note")
+        _target = .init(title: "JARVIS screens")
         target = .note
     }
 
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        WatchControlOpener.open(target)
-        return .result()
-    }
-}
-
-/// Opens the microphone; the words go to the marked chat and the answer is read aloud.
-struct AskJarvisIntent: OpenIntent {
-    static var title: LocalizedStringResource = "Ask JARVIS"
-
-    @Parameter(title: "Ask JARVIS")
-    var target: JarvisWatchTarget
-
-    init() {
-        _target = .init(title: "Ask JARVIS")
-        target = .ask
-    }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        WatchControlOpener.open(target)
-        return .result()
-    }
-}
-
-/// Opens the requests waiting for the owner.
-struct OpenRequestsIntent: OpenIntent {
-    static var title: LocalizedStringResource = "What's waiting"
-
-    @Parameter(title: "What's waiting")
-    var target: JarvisWatchTarget
-
-    init() {
-        _target = .init(title: "What's waiting")
-        target = .requests
-    }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        WatchControlOpener.open(target)
-        return .result()
-    }
-}
-
-/// Opens the marked chat at its newest message.
-struct LastReplyIntent: OpenIntent {
-    static var title: LocalizedStringResource = "Last reply"
-
-    @Parameter(title: "Last reply")
-    var target: JarvisWatchTarget
-
-    init() {
-        _target = .init(title: "Last reply")
-        target = .lastReply
+    init(_ target: JarvisWatchTarget) {
+        self.init()
+        self.target = target
     }
 
     @MainActor

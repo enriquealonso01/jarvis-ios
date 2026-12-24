@@ -34,7 +34,7 @@ struct WatchShortcuts: AppShortcutsProvider {
             systemImageName: "tray.full.fill"
         )
         AppShortcut(
-            intent: LastReplyIntent(),
+            intent: OpenLastReplyIntent(),
             phrases: [
                 "Last reply from \(.applicationName)",
                 "Open the last \(.applicationName) reply"
@@ -51,6 +51,54 @@ struct WatchShortcuts: AppShortcutsProvider {
             shortTitle: "Say what's waiting",
             systemImageName: "speaker.wave.2.fill"
         )
+    }
+}
+
+/// Opens the microphone; the words go to the marked chat and the answer is read aloud.
+struct AskJarvisIntent: AppIntent {
+    static var title: LocalizedStringResource = "Ask JARVIS"
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        WatchControlOpener.open(.ask)
+        return .result()
+    }
+}
+
+/// Opens the note screen, on the microphone.
+struct DictateNoteIntent: AppIntent {
+    static var title: LocalizedStringResource = "Dictate note"
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        WatchControlOpener.open(.note)
+        return .result()
+    }
+}
+
+/// Opens the requests waiting for the owner.
+struct OpenRequestsIntent: AppIntent {
+    static var title: LocalizedStringResource = "What's waiting"
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        WatchControlOpener.open(.requests)
+        return .result()
+    }
+}
+
+/// Opens the marked chat at its newest message.
+struct OpenLastReplyIntent: AppIntent {
+    static var title: LocalizedStringResource = "Last reply"
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        WatchControlOpener.open(.lastReply)
+        return .result()
     }
 }
 

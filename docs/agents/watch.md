@@ -95,15 +95,17 @@ the call on its speaker. The call screen says so the first time.
   is not the design: it would make audio leave the Watch.
 - **Action button, Siri, Shortcuts.** Four places open from outside:
   Ask JARVIS, Voice note, What's waiting (the requests) and Last reply (the
-  marked chat). Each is an `OpenIntent` in `WatchControlIntent.swift`, which
-  the system runs in the Watch app after bringing it to the front; the file is
-  compiled into both the app and the extension, as opening the app requires,
-  and reaches the model through `WatchControlOpener` (a closure the app wires
-  at launch; a tap that arrives first is held). They are offered twice: as App
-  Shortcuts (`WatchShortcuts`, the app's alone, English phrases only) and, on
-  watchOS 26, as controls (`DictateNoteControl`, `JarvisControls`; controls
-  arrived there, and the bundle lists them under
-  `if #available(watchOS 26.0, *)`). A fifth App Shortcut, Say what's waiting,
+  marked chat). They are offered twice. As App Shortcuts (`WatchShortcuts`, the
+  app's alone, English phrases only), each has a small `AppIntent` that opens
+  the app. On watchOS 26 they are controls too (`DictateNoteControl`,
+  `JarvisControls`; controls arrived there, and the bundle lists them under
+  `if #available(watchOS 26.0, *)`), which all run `OpenJarvisIntent` with
+  their own `JarvisWatchTarget`: an `OpenIntent`, which the system runs in the
+  Watch app after bringing it to the front, and only one because the App
+  Intents export refuses two with the same type of target. Its file is compiled
+  into both the app and the extension, as opening the app requires. Every one
+  reaches the model through `WatchControlOpener` (a closure the app wires at
+  launch; a tap that arrives first is held). A fifth App Shortcut, Say what's waiting,
   speaks the count the app last wrote for the widget and opens nothing. Every
   tap follows `WatchDeepLink`'s rule: nothing opens while a JARVIS call holds
   the wrist, ringing or live.

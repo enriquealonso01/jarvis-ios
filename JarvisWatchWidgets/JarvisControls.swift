@@ -9,7 +9,7 @@ import WidgetKit
 struct AskJarvisControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "jarvis.watch.ask") {
-            ControlWidgetButton(action: AskJarvisIntent()) {
+            ControlWidgetButton(action: OpenJarvisIntent(.ask)) {
                 Label("Ask JARVIS", systemImage: "waveform")
             }
         }
@@ -23,7 +23,7 @@ struct AskJarvisControl: ControlWidget {
 struct RequestsControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "jarvis.watch.requests") {
-            ControlWidgetButton(action: OpenRequestsIntent()) {
+            ControlWidgetButton(action: OpenJarvisIntent(.requests)) {
                 Label("What's waiting", systemImage: "tray.full.fill")
             }
         }
@@ -37,7 +37,7 @@ struct RequestsControl: ControlWidget {
 struct LastReplyControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "jarvis.watch.lastReply") {
-            ControlWidgetButton(action: LastReplyIntent()) {
+            ControlWidgetButton(action: OpenJarvisIntent(.lastReply)) {
                 Label("Last reply", systemImage: "text.bubble.fill")
             }
         }
