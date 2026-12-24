@@ -29,6 +29,7 @@ struct RootView: View {
                             case .requests: RequestsView()
                             case .request(let id): RequestView(requestID: id)
                             case .note: NoteView()
+                            case .chat: ChatView()
                             case .call: CallView()
                             case .settings: SettingsView()
                             }

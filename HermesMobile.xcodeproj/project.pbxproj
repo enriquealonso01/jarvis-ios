@@ -707,6 +707,13 @@
 		D1A70000000000000000013 /* WatchReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000D /* WatchReadiness.swift */; };
 		D1A70000000000000000014 /* WatchNoteFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000E /* WatchNoteFlow.swift */; };
 		D1A70000000000000000015 /* WatchWidgetStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A7000000000000000000F /* WatchWidgetStatus.swift */; };
+		D1A70000000000000000017 /* WatchChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A70000000000000000016 /* WatchChat.swift */; };
+		D1A70000000000000000018 /* WatchChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A70000000000000000016 /* WatchChat.swift */; };
+		DEC000000000000000000107 /* WatchChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000108 /* WatchChatTests.swift */; };
+		DEC000000000000000000202 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000201 /* ChatView.swift */; };
+		DEC000000000000000000204 /* WatchSpeaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000203 /* WatchSpeaker.swift */; };
+		DEC000000000000000000206 /* WatchShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000205 /* WatchShortcuts.swift */; };
+		DEF000000000000000000102 /* JarvisControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF000000000000000000101 /* JarvisControls.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1481,6 +1488,12 @@
 		DEF000000000000000000017 /* JarvisWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = JarvisWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DEC000000000000000000023 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		DEC00000000000000000000C /* JarvisWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JarvisWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1A70000000000000000016 /* WatchChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChat.swift; sourceTree = "<group>"; };
+		DEC000000000000000000108 /* WatchChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChatTests.swift; sourceTree = "<group>"; };
+		DEC000000000000000000201 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		DEC000000000000000000203 /* WatchSpeaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSpeaker.swift; sourceTree = "<group>"; };
+		DEC000000000000000000205 /* WatchShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShortcuts.swift; sourceTree = "<group>"; };
+		DEF000000000000000000101 /* JarvisControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisControls.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1623,6 +1636,7 @@
 				DEC000000000000000000102 /* WatchNoteFlowTests.swift */,
 				DEC000000000000000000104 /* WatchReadinessTests.swift */,
 				DEC000000000000000000106 /* WatchWidgetStatusTests.swift */,
+				DEC000000000000000000108 /* WatchChatTests.swift */,
 				DEC000000000000000000007 /* CallManagerWatchTests.swift */,
 				DEC000000000000000000009 /* PhoneWatchLinkTests.swift */,
 				9CE647B698F8280BCC342068 /* JarvisClientLogTests.swift */,
@@ -2534,6 +2548,7 @@
 				D1A7000000000000000000D /* WatchReadiness.swift */,
 				D1A7000000000000000000E /* WatchNoteFlow.swift */,
 				D1A7000000000000000000F /* WatchWidgetStatus.swift */,
+				D1A70000000000000000016 /* WatchChat.swift */,
 			);
 			path = Watch;
 			sourceTree = "<group>";
@@ -2559,6 +2574,9 @@
 				DEC000000000000000000039 /* WatchSleepReader.swift */,
 				DEC00000000000000000003A /* WatchControlIntent.swift */,
 				DEC00000000000000000003B /* SettingsView.swift */,
+				DEC000000000000000000201 /* ChatView.swift */,
+				DEC000000000000000000203 /* WatchSpeaker.swift */,
+				DEC000000000000000000205 /* WatchShortcuts.swift */,
 			);
 			path = JarvisWatchApp;
 			sourceTree = "<group>";
@@ -2569,6 +2587,7 @@
 				DEF000000000000000000010 /* JarvisWatchWidgetBundle.swift */,
 				DEF000000000000000000011 /* JarvisStatusWidget.swift */,
 				DEF000000000000000000012 /* DictateNoteControl.swift */,
+				DEF000000000000000000101 /* JarvisControls.swift */,
 				DEF000000000000000000021 /* Resources */,
 			);
 			path = JarvisWatchWidgets;
@@ -2897,6 +2916,7 @@
 				D1A70000000000000000010 /* WatchReadiness.swift in Sources */,
 				D1A70000000000000000011 /* WatchNoteFlow.swift in Sources */,
 				D1A70000000000000000012 /* WatchWidgetStatus.swift in Sources */,
+				D1A70000000000000000017 /* WatchChat.swift in Sources */,
 				32CA4E46391C2E69D2A69331 /* JarvisApprovalsView.swift in Sources */,
 				FEDCF4F9529FC3E49C78F5A4 /* JarvisApprovalCard.swift in Sources */,
 				A12F1EC764CDF3FDAE543ECF /* ChatPDFExport.swift in Sources */,
@@ -3304,6 +3324,7 @@
 				DEC000000000000000000101 /* WatchNoteFlowTests.swift in Sources */,
 				DEC000000000000000000103 /* WatchReadinessTests.swift in Sources */,
 				DEC000000000000000000105 /* WatchWidgetStatusTests.swift in Sources */,
+				DEC000000000000000000107 /* WatchChatTests.swift in Sources */,
 				DEC000000000000000000008 /* CallManagerWatchTests.swift in Sources */,
 				DEC00000000000000000000A /* PhoneWatchLinkTests.swift in Sources */,
 				9E49A0E315D54C92FBAB395E /* JarvisClientLogTests.swift in Sources */,
@@ -3574,9 +3595,13 @@
 				D1A70000000000000000013 /* WatchReadiness.swift in Sources */,
 				D1A70000000000000000014 /* WatchNoteFlow.swift in Sources */,
 				D1A70000000000000000015 /* WatchWidgetStatus.swift in Sources */,
+				D1A70000000000000000018 /* WatchChat.swift in Sources */,
 				DEC000000000000000000036 /* WatchSleepReader.swift in Sources */,
 				DEC000000000000000000037 /* WatchControlIntent.swift in Sources */,
 				DEC000000000000000000038 /* SettingsView.swift in Sources */,
+				DEC000000000000000000202 /* ChatView.swift in Sources */,
+				DEC000000000000000000204 /* WatchSpeaker.swift in Sources */,
+				DEC000000000000000000206 /* WatchShortcuts.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3587,6 +3612,7 @@
 				DEF000000000000000000001 /* JarvisWatchWidgetBundle.swift in Sources */,
 				DEF000000000000000000002 /* JarvisStatusWidget.swift in Sources */,
 				DEF000000000000000000003 /* DictateNoteControl.swift in Sources */,
+				DEF000000000000000000102 /* JarvisControls.swift in Sources */,
 				DEF000000000000000000004 /* WatchControlIntent.swift in Sources */,
 				DEF000000000000000000005 /* WatchWidgetStatus.swift in Sources */,
 			);

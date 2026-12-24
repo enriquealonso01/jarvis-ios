@@ -56,6 +56,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     static let pollInterval: Duration = .seconds(15)
     /// The Watch's list holds at most this many chats, the most recently used.
     static let sessionLimit = 40
+    /// How many transcript pages a chat is read back for its last messages: one holds a hundred
+    /// rows, and a turn of many tool calls can fill it.
+    static let chatPageLimit = 3
 
     private let link: (any WatchLinkSession)?
     private let makeClient: @MainActor () -> (any BotTransport)?
@@ -264,7 +267,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
                 return .readinessResult(sent: true)
             }
             return .readinessResult(sent: await forwardReadiness(readiness, day))
-        case .snapshot, .voiceNoteResult, .answerResult, .callState, .readinessResult:
+        case .readChat(let session):
+            return .chat(await readChat(session))
+        case .snapshot, .voiceNoteResult, .answerResult, .callState, .readinessResult, .chat:
             // The phone's own words, echoed back.
             return nil
         }
@@ -286,8 +291,96 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         }
     }
 
+    /// The end of `session`'s chat, read as the phone's own chat reads its history: the stored
+    /// session's transcript pages, newest first, through the same projection. Reading resumes
+    /// nothing on the host.
+    func readChat(_ session: WatchSession) async -> WatchChat {
+        func failed(_ reason: String) -> WatchChat { WatchChat(sessionID: session.id, failure: reason) }
+        guard let client = makeClient() else { return failed(String(localized: "JARVIS is not signed in.")) }
+        defer { client.close() }
+        do {
+            try await client.connect()
+        } catch {
+            JarvisClientLog.record("watch", "connect failed: \(HermesConnectionLog.reason(error))")
+            return failed(String(localized: "JARVIS could not be reached."))
+        }
+        // Before the rows: a turn already over then has every row it saved in them.
+        let live = (try? await client.call(.sessionActiveList))?["sessions"].list
+        let isWorking = live.map { SessionRowAttentionState.hermesStates($0)[session.id] != nil }
+        do {
+            var rows: [BotJSON] = []
+            var messages: [WatchChatMessage] = []
+            for _ in 0..<Self.chatPageLimit {
+                guard let page = try await client.sessionMessages(session.id, profile: session.profile, offset: rows.count) else {
+                    return failed(String(localized: "The chat could not be opened."))
+                }
+                rows = page + rows
+                messages = Self.chatMessages(rows, root: session.id)
+                if messages.count >= WatchChat.messageLimit || page.count < HermesREST.transcriptPageSize { break }
+            }
+            return WatchChat(sessionID: session.id, messages: messages, isWorking: isWorking)
+        } catch {
+            JarvisClientLog.record("watch", "chat read failed: \(HermesConnectionLog.reason(error))")
+            return failed(String(localized: "The chat could not be opened."))
+        }
+    }
+
+    /// The owner's and JARVIS's messages in `rows`, as plain words. A row with nothing to read,
+    /// such as one that only sent a file, is left out.
+    static func chatMessages(_ rows: [BotJSON], root: String) -> [WatchChatMessage] {
+        HermesTranscriptProjection.project(rows, root: root).messages.compactMap { message in
+            let shown = HermesChatTurnCoordinator.displayed(message)
+            guard let content = shown.content else { return nil }
+            let role: WatchChatMessage.Role
+            let text: String
+            switch shown.role {
+            case "user":
+                role = .owner
+                text = VoiceNoteText.transcript(from: content)
+            case "assistant":
+                role = .jarvis
+                text = plainWords(content)
+            default: return nil
+            }
+            guard !text.isEmpty else { return nil }
+            return WatchChatMessage(id: shown.id, role: role, text: text,
+                                    at: shown.timestamp.map(Date.init(timeIntervalSince1970:)))
+        }
+    }
+
+    /// A reply as the Watch shows and speaks it: no Markdown marks, no `MEDIA:` paths, and a
+    /// `jarvis-rich` or `jarvis-widget` block as the plain words it carries for a surface that
+    /// cannot draw it.
+    static func plainWords(_ markdown: String) -> String {
+        var lines: [String] = []
+        var block: [String]?
+        for line in markdown.components(separatedBy: .newlines) {
+            let bare = line.trimmingCharacters(in: .whitespaces)
+            if let json = block {
+                if bare.hasPrefix("```") {
+                    lines += fallbackWords(json.joined(separator: "\n"))
+                    block = nil
+                } else {
+                    block = json + [line]
+                }
+            } else if bare.hasPrefix("```jarvis-") {
+                block = []
+            } else if !bare.hasPrefix("MEDIA:") {
+                lines.append(line)
+            }
+        }
+        let text = lines.joined(separator: "\n").replacingOccurrences(of: "**", with: "")
+        return SpeechTextNormalizer.normalizedAssistantText(text) ?? ""
+    }
+
+    private static func fallbackWords(_ json: String) -> [String] {
+        let blocks = (try? JSONDecoder().decode(BotJSON.self, from: Data(json.utf8)))?["blocks"].list ?? []
+        return blocks.compactMap { $0["fallbackText"].text }
+    }
+
     /// Submits the Watch's transcript to its chat as the user's own message, the way Quick Voice
-    /// sends a note, minus creating a chat: `session.resume`, then `prompt.submit`.
+    /// sends a note, minus creating a chat: `session.resume`, then `prompt.submit`. A quick
+    /// reply goes without the voice note's marker: it was tapped, not spoken.
     func submitVoiceNote(_ note: WatchVoiceNote) async -> WatchSendOutcome {
         guard let client = makeClient() else { return .failed(String(localized: "JARVIS is not signed in.")) }
         defer { client.close() }
@@ -304,8 +397,8 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
                 JarvisClientLog.record("quickVoice", "session.resume answered without its runtime id")
                 return .failed(String(localized: "The chat could not be opened."))
             }
-            let submitted = try await client.call(.promptSubmit(sessionID: runtime,
-                                                                text: VoiceNoteText.message(transcript: note.transcript)))
+            let text = note.isSpoken ? VoiceNoteText.message(transcript: note.transcript) : note.transcript
+            let submitted = try await client.call(.promptSubmit(sessionID: runtime, text: text))
             guard submitted["status"].text != "rejected" else {
                 JarvisClientLog.record("quickVoice", "prompt.submit rejected")
                 return .failed(String(localized: "The note could not be sent."))

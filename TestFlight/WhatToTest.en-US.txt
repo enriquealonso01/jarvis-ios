@@ -1,0 +1,10 @@
+New on the Watch. Update the iPhone app too: the Watch reads everything through it.
+
+Read a chat: tap one on the Watch's home. You see its last messages, and can answer with the mic or with Yes, No, Go ahead or Stop.
+Get the answer: after you send something, the chat stays open and says JARVIS is working. The Watch taps your wrist when the reply is there.
+Hear a reply: tap the small speaker under any JARVIS message.
+Ask JARVIS: tap it on home, speak, and wait. It sends by itself and reads the answer to you. Turn the reading off in the Watch app's Settings.
+Action button: on the Watch, open Settings, Action Button, choose Shortcut, then JARVIS. Pick Ask JARVIS, Voice note, What's waiting or Last reply.
+Siri: try "Ask JARVIS" or "What's waiting in JARVIS".
+Smart Stack: the JARVIS widget shows the last reply when nothing is waiting. There is also a round one for a watch face.
+Double tap: pinch twice on home to start a voice note, and pinch twice again to send it.

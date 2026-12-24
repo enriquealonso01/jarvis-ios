@@ -2,17 +2,17 @@ import SwiftUI
 import WidgetKit
 
 /// The Watch's Smart Stack widget: how many requests wait for the owner, how many notes wait for
-/// the iPhone, and a calm line when nothing does. The Watch app writes the counts into the App
-/// Group and asks for a reload; nothing here reads the phone, HealthKit or the network.
+/// the iPhone, and when neither does the last thing JARVIS said in the marked chat. The round one
+/// is a count, or JARVIS's microphone. The Watch app writes it all into the App Group and asks for
+/// a reload; nothing here reads the phone, HealthKit or the network.
 struct JarvisStatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "jarvis.watch.status", provider: StatusProvider()) { entry in
             StatusView(status: entry.status)
-                .widgetURL(entry.status.destination.url)
         }
         .configurationDisplayName("JARVIS")
         .description("What is waiting.")
-        .supportedFamilies([.accessoryRectangular, .accessoryInline])
+        .supportedFamilies([.accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
 
@@ -67,27 +67,57 @@ private struct StatusView: View {
 
     var body: some View {
         Group {
-            if family == .accessoryInline {
-                Text(verbatim: inlineLine)
-            } else {
-                rectangular
+            switch family {
+            case .accessoryInline: Text(verbatim: inlineLine).privacySensitive(status.face == .lastLine)
+            case .accessoryCircular: circular
+            default: rectangular
             }
         }
+        .widgetURL((family == .accessoryCircular ? status.circularDestination : status.destination).url)
         .containerBackground(for: .widget) { Color.clear }
     }
 
-    /// One line, counts first: "2 Requests · 1 Waiting for iPhone", or the calm line.
+    /// One line, counts first: "2 Requests · 1 Waiting for iPhone", else JARVIS's last line, or
+    /// the calm one.
     private var inlineLine: String {
-        if status.isEmpty { return String(localized: "Nothing is waiting.") }
-        return parts.map { "\($0.count) \($0.label)" }.joined(separator: " · ")
+        switch status.face {
+        case .counts: return parts.map { "\($0.count) \($0.label)" }.joined(separator: " · ")
+        case .lastLine: return status.lastLine
+        case .calm: return String(localized: "Nothing is waiting.")
+        }
+    }
+
+    private var circular: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            if status.isEmpty {
+                Image(systemName: "mic.fill")
+                    .font(.title3)
+                    .accessibilityLabel(Text("Voice note"))
+            } else {
+                Text(verbatim: status.waiting.formatted(.number))
+                    .font(.title2.weight(.semibold))
+                    .minimumScaleFactor(0.6)
+                    .accessibilityLabel(Text(verbatim: inlineLine))
+            }
+        }
     }
 
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if status.isEmpty {
+            switch status.face {
+            case .calm:
                 Label("Nothing is waiting.", systemImage: "checkmark.circle")
                     .font(.caption)
-            } else {
+            case .lastLine:
+                Label { Text(verbatim: status.chatTitle).lineLimit(1) } icon: { Image(systemName: "text.bubble.fill") }
+                    .font(.caption.weight(.semibold))
+                Text(verbatim: status.lastLine)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .privacySensitive()
+            case .counts:
                 ForEach(parts) { part in
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(verbatim: part.count)

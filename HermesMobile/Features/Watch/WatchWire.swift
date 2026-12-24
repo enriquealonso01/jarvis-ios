@@ -18,6 +18,8 @@ enum WatchMessage: Equatable, Sendable {
     /// (`WatchReadiness.dayKey`), for the phone to hand to the bridge. The day is what keeps an
     /// old word from passing for today's: the phone and the bridge each take it only on that day.
     case readiness(WatchReadiness, day: String?)
+    /// Asks for the end of a chat, to read it on the wrist.
+    case readChat(WatchSession)
 
     // The phone answers.
     case snapshot(WatchSnapshot)
@@ -26,12 +28,13 @@ enum WatchMessage: Equatable, Sendable {
     case callState(WatchCallState)
     /// Whether the phone handed the Watch's readiness word to the bridge.
     case readinessResult(sent: Bool)
+    case chat(WatchChat)
 }
 
 extension WatchMessage: Codable {
     private enum CodingKeys: String, CodingKey {
         case type, watchToken, note = "voiceNote", requestID, choiceID, call, snapshot, noteID
-        case outcome, answerOutcome, callState, state, day, sent
+        case outcome, answerOutcome, callState, state, day, sent, session, chat
     }
 
     func encode(to encoder: Encoder) throws {
@@ -74,6 +77,12 @@ extension WatchMessage: Codable {
         case .readinessResult(let sent):
             try container.encode("readinessResult", forKey: .type)
             try container.encode(sent, forKey: .sent)
+        case .readChat(let session):
+            try container.encode("readChat", forKey: .type)
+            try container.encode(session, forKey: .session)
+        case .chat(let chat):
+            try container.encode("chat", forKey: .type)
+            try container.encode(chat, forKey: .chat)
         }
     }
 
@@ -109,6 +118,10 @@ extension WatchMessage: Codable {
                               day: try container.decodeIfPresent(String.self, forKey: .day))
         case "readinessResult":
             self = .readinessResult(sent: try container.decode(Bool.self, forKey: .sent))
+        case "readChat":
+            self = .readChat(try container.decode(WatchSession.self, forKey: .session))
+        case "chat":
+            self = .chat(try container.decode(WatchChat.self, forKey: .chat))
         default:
             // A message this build does not know: nothing to do with it.
             throw DecodingError.dataCorruptedError(forKey: CodingKeys.type, in: container,
@@ -157,7 +170,7 @@ struct WatchSession: Codable, Equatable, Hashable, Sendable, Identifiable {
     let id: String
     let profile: String
     let title: String
-    /// The last line, as the phone's list shows it.
+    /// The chat's opening words, as the host's list gives them.
     let preview: String
 }
 
@@ -329,21 +342,25 @@ enum WatchSendOutcome: Codable, Equatable, Sendable {
 /// A note taken on the Watch, already words. JARVIS records nothing: watchOS has no Speech
 /// framework, so the words come from the keyboard's dictation, which the system runs, and only
 /// text crosses to the phone. The phone submits the transcript to `session`'s chat as the
-/// user's own message.
+/// user's own message. A quick reply, tapped rather than spoken, travels the same way.
 struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let transcript: String
     let session: WatchSession
     let createdAt: Date
+    /// False for a quick reply, which reaches the chat as plain text and not as a voice note.
+    let isSpoken: Bool
 
-    init(id: String = UUID().uuidString, transcript: String, session: WatchSession, createdAt: Date = Date()) {
+    init(id: String = UUID().uuidString, transcript: String, session: WatchSession, createdAt: Date = Date(),
+         isSpoken: Bool = true) {
         self.id = id
         self.transcript = transcript
         self.session = session
         self.createdAt = createdAt
+        self.isSpoken = isSpoken
     }
 
-    private enum CodingKeys: String, CodingKey { case id, transcript, session, createdAt }
+    private enum CodingKeys: String, CodingKey { case id, transcript, session, createdAt, isSpoken = "spoken" }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -351,6 +368,7 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
         transcript = try c.decode(String.self, forKey: .transcript)
         session = try c.decode(WatchSession.self, forKey: .session)
         createdAt = try c.decodeEpoch(forKey: .createdAt) ?? Date()
+        isSpoken = try c.decodeIfPresent(Bool.self, forKey: .isSpoken) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -359,6 +377,7 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
         try c.encode(transcript, forKey: .transcript)
         try c.encode(session, forKey: .session)
         try c.encodeEpoch(createdAt, forKey: .createdAt)
+        try c.encode(isSpoken, forKey: .isSpoken)
     }
 }
 
