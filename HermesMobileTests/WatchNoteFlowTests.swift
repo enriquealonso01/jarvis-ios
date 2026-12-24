@@ -209,4 +209,18 @@ final class WatchNoteFlowTests: XCTestCase {
         XCTAssertEqual(newNote, .dictate(ask: 1))
         XCTAssertTrue(dictation.isPending)
     }
+
+    func testWithNoChatMarkedSendStaysOffUntilAChatIsMarkedAgain() {
+        var flow = WatchNoteFlow()
+        flow.dictated("Book the table for two")
+        XCTAssertTrue(flow.canSend, "A chat is marked: Send can go")
+
+        // A poll snapshot with no chats arrived while composing.
+        flow.hasChat = false
+        XCTAssertFalse(flow.canSend, "Nowhere to send: Send cannot go")
+        XCTAssertFalse(flow.send(), "And a tap on it sends nothing")
+
+        flow.hasChat = true
+        XCTAssertTrue(flow.canSend, "A chat is marked again: Send is back")
+    }
 }

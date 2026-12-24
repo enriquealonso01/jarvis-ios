@@ -33,6 +33,8 @@
 	</array>
 	<key>NSHealthShareUsageDescription</key>
 	<string>JARVIS reads last night's sleep and heart-rate variability to tell how you slept. One word, rested, normal or recover, goes to your JARVIS; nothing else leaves the Watch.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>JARVIS only reads sleep and heart-rate variability; it never writes to your health data.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>voip</string>
