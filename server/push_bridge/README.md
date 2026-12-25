@@ -21,6 +21,16 @@ When the box's session code is installed (`JARVIS_SESSION_PATH`, default `/opt/j
 then also carry `chat_id` (one decision per chat) and `attachments: true` (never moved). With the code
 missing, broken or switched off the CLI answers as before.
 
+Two more routes belong to that session code and have no older stand-in. Both answer 503 when it is
+missing, broken or switched off:
+
+- `POST /route/undo {"chat_id"}` marks the move of that chat as wrong: `{"undone": true | false}`,
+  false when there was no move to undo.
+- `POST /continue {"chat_id", "to_role", "brief"}` records a hand-over from a running chat to a
+  specialist and answers `{"profile", "title", "seed_message"}`: the app opens a new chat in `profile`
+  and sends `seed_message` as its first message. 422 for an unknown specialist. It follows the
+  `session` switch, since that is what makes JARVIS offer the button.
+
 ## Approvals (human in the loop, since 2026-11-12)
 
 An agent files a decision for Enrique, he answers on the app's Approvals page, the system runs the

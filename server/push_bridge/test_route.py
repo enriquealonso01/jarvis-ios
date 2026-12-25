@@ -28,12 +28,22 @@ print(json.dumps({answer!r}))
 API_STUB = r'''
 import json, os
 def enabled(app, name):
-    return (app, name) == ("hermex", "router") and os.environ.get("STUB_ROUTER") == "on"
+    return app == "hermex" and os.environ.get("STUB_" + name.upper()) == "on"
 def route(text, app, current_profile, chat_id, *, attachments=False):
     if os.environ.get("STUB_RAISES"):
         raise RuntimeError("no")
     return {"profile": "ios", "confidence": 0.9, "title": "iOS Builder", "move": os.environ["STUB_MOVE"] == "yes",
             "reason": json.dumps([text, app, current_profile, chat_id, attachments])}
+def route_undo(chat_id):
+    if os.environ.get("STUB_RAISES"):
+        raise RuntimeError("no")
+    return chat_id == "moved"
+def continue_in(chat_id, to_role, brief):
+    if os.environ.get("STUB_RAISES"):
+        raise RuntimeError("no")
+    return {"role": to_role, "profile": to_role, "seed_message": chat_id + ": " + brief} if to_role == "ios" else None
+def current_release():
+    return {"release": 1, "roles": {"ios": {"title": "iOS Builder"}}}
 '''
 
 
@@ -50,7 +60,7 @@ def bridge(tmp_path, monkeypatch):
     monkeypatch.setenv("BRIDGE_ROUTE_BIN", str(cli))
     monkeypatch.setenv("JARVIS_SESSION_PATH", str(tmp_path / "session"))
     monkeypatch.setenv("STUB_MOVE", "yes")
-    for name in ("STUB_ROUTER", "STUB_RAISES"):
+    for name in ("STUB_ROUTER", "STUB_SESSION", "STUB_RAISES"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sys, "path", [HERE] + sys.path)
 
@@ -134,6 +144,53 @@ def test_failing_session_router_keeps_the_chat_general(bridge, monkeypatch):
     bridge.session(API_STUB)
     assert bridge.ask()["profile"] == "general"
     assert bridge.cli_calls() == []
+
+
+def post(bridge, path, body):
+    return bridge.client.post(path, headers=bearer(), json=body)
+
+
+def test_undo_reaches_the_session_router(bridge, monkeypatch):
+    monkeypatch.setenv("STUB_ROUTER", "on")
+    bridge.session(API_STUB)
+    assert post(bridge, "/route/undo", {"chat_id": "moved"}).json() == {"undone": True}
+    assert post(bridge, "/route/undo", {"chat_id": "stayed"}).json() == {"undone": False}
+
+
+def test_continue_answers_the_new_chat(bridge, monkeypatch):
+    monkeypatch.setenv("STUB_SESSION", "on")
+    bridge.session(API_STUB)
+    got = post(bridge, "/continue", {"chat_id": "c1", "to_role": "ios", "brief": "fix the widget"})
+    assert got.json() == {"profile": "ios", "title": "iOS Builder", "seed_message": "c1: fix the widget"}
+    assert post(bridge, "/continue", {"chat_id": "c1", "to_role": "nobody", "brief": "x"}).status_code == 422
+
+
+UNDO, CONTINUE = ("/route/undo", {"chat_id": "moved"}), ("/continue", {"chat_id": "c", "to_role": "ios", "brief": "b"})
+
+
+@pytest.mark.parametrize("path,body", [UNDO, CONTINUE])
+def test_undo_and_continue_say_when_they_are_not_available(bridge, monkeypatch, path, body):
+    assert post(bridge, path, body).status_code == 503, "no session code"
+    bridge.session(API_STUB)
+    assert post(bridge, path, body).status_code == 503, "switched off"
+    monkeypatch.setenv("STUB_ROUTER", "on")
+    monkeypatch.setenv("STUB_SESSION", "on")
+    assert post(bridge, path, body).status_code == 200
+    monkeypatch.setenv("STUB_RAISES", "1")
+    assert post(bridge, path, body).status_code == 503, "it failed"
+
+
+@pytest.mark.parametrize("path,body", [UNDO, CONTINUE])
+def test_undo_and_continue_with_a_package_that_lacks_them(bridge, path, body):
+    bridge.session("def enabled(app, name):\n    return True")
+    assert post(bridge, path, body).status_code == 503
+
+
+@pytest.mark.parametrize("path,body", [UNDO, CONTINUE])
+def test_undo_and_continue_need_the_sign_in_and_every_field(bridge, path, body):
+    assert bridge.client.post(path, json=body).status_code == 401
+    for field in body:
+        assert post(bridge, path, {**body, field: " "}).status_code == 400
 
 
 def test_sign_in_and_text_are_still_required(bridge):
