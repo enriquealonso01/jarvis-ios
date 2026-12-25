@@ -1,9 +1,10 @@
 import AppIntents
 import Foundation
 
-/// The Watch's App Shortcuts: what Siri answers to, and what the Action button and the Shortcuts
-/// app list under JARVIS. The app's alone: its widget extension offers the same places as
-/// controls (`JarvisControls`).
+/// The Watch's App Shortcuts: what Siri answers to and what the Shortcuts list shows under
+/// JARVIS. The app's alone: its widget extension offers the same places as controls
+/// (`JarvisControls`). On the owner's Watch (watchOS 27.0) the Action button's Shortcut list
+/// shows none of these, cause not looked into: there the controls are the Action button's way in.
 struct WatchShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

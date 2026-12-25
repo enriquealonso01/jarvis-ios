@@ -72,22 +72,35 @@ the call on its speaker. The call screen says so the first time.
   `WatchVoiceNoteOutbox` (oldest first, at most 20) and go when the iPhone is
   back. One the phone refused stays on Home with its reason: a tap offers Try
   again and Delete. Notes an older build dictated and kept go out the same way.
-- **Action button, Siri, Shortcuts.** Four places open from outside:
-  Ask JARVIS, Voice note, What's waiting (the requests) and Last reply (the
-  marked chat). They are offered twice. As App Shortcuts (`WatchShortcuts`, the
-  app's alone, English phrases only), each has a small `AppIntent` that opens
-  the app. On watchOS 26 they are controls too (`DictateNoteControl`,
-  `JarvisControls`; controls arrived there, and the bundle lists them under
-  `if #available(watchOS 26.0, *)`), which all run `OpenJarvisIntent` with
-  their own `JarvisWatchTarget`: an `OpenIntent`, which the system runs in the
-  Watch app after bringing it to the front, and only one because the App
-  Intents export refuses two with the same type of target. Its file is compiled
-  into both the app and the extension, as opening the app requires. Every one
-  reaches the model through `WatchControlOpener` (a closure the app wires at
-  launch; a tap that arrives first is held). A fifth App Shortcut, Say what's waiting,
-  speaks the count the app last wrote for the widget and opens nothing. Every
-  tap follows `WatchDeepLink`'s rule: nothing opens while a JARVIS call holds
-  the wrist, ringing or live.
+- **Control Center, Action button, Siri, Shortcuts.** Four places open from
+  outside: Ask JARVIS, Voice note, What's waiting (the requests) and Last reply
+  (the marked chat). They are offered twice. As App Shortcuts (`WatchShortcuts`,
+  the app's alone, English phrases only), each has a small `AppIntent` that
+  opens the app. On watchOS 26 they are controls too (`DictateNoteControl`,
+  `JarvisControls`; the bundle lists them under `if #available(watchOS 26.0, *)`),
+  for Control Center, the Smart Stack and the Action button. Each control has an
+  intent of its own in `WatchControlIntent.swift`, compiled into both the app
+  and the extension, as a control that opens its app requires. Every one reaches
+  the model through `WatchControlOpener` (a closure the app wires at launch; a
+  tap that arrives first is held; one the system ran in the extension leaves its
+  place in the App Group for 20 s, `WatchPendingEntry`). A fifth App Shortcut,
+  Say what's waiting, speaks the count the app last wrote for the widget and
+  opens nothing. Every tap follows `WatchDeepLink`'s rule: nothing opens while a
+  JARVIS call holds the wrist, ringing or live.
+
+  What the owner's Watch (an Ultra on watchOS 27.0) has shown, 2026-12-25:
+  - A shortcut run from the Shortcuts list reaches the app and records.
+  - The Action button's Shortcut list shows no app shortcuts at all (cause not
+    looked into). A control is therefore the only way to put Voice note on the
+    Action button: Watch Settings, Action Button, Controls.
+  - Build 129's controls, which all ran one `OpenIntent`, answered a tap in
+    Control Center with "Voice Note failed"; nothing reached the app. Its
+    metadata was as Apple documents, the same flags as the shortcuts' intents.
+  - Build 131 tries two shapes: Voice note, Ask JARVIS and What's waiting are
+    plain intents (`supportedModes` foreground, no parameter), Last reply is an
+    `OpenIntent`. Not yet known which one watchOS takes: a simulator cannot tap
+    a placed control, so only the owner's wrist and the Watch's trace
+    (`entry control=…` / `entry control(open)=…`, `app:` or `ext:`) can say.
 - **Smart Stack widget.** `JarvisStatusWidget` in `JarvisWatchWidgets`. The
   wide and inline ones show how many requests wait for the owner and how many
   notes wait for the iPhone; when neither does, JARVIS's last line in the
@@ -289,8 +302,9 @@ deploy step is the maintainer's to run.
   box's has its word refused for the hours the two disagree, and dropped
   when its day ends.
 - The controls need watchOS 26 or later: the owner's Watch (an Ultra 4 on
-  watchOS 27) has them, while on watchOS 11 through 25 the App Shortcuts are
-  the Action button's only JARVIS entries.
+  watchOS 27) has them. On watchOS 11 through 25 only the App Shortcuts exist,
+  and whether the Action button lists them is not known: on the owner's Watch
+  its Shortcut list shows none.
 - An answer is waited for only while the Watch app runs. With the wrist down
   the system may suspend it, and it reads again when it is next up.
 - The App Group `group.com.enriquecodes.jarvis$(APP_IDENTIFIER_SUFFIX)` is
