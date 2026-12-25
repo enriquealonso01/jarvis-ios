@@ -14,6 +14,9 @@ import Foundation
 ///   phone then said it has no call (as a phone that restarted says).
 /// - `open=<note|ask|requests|lastReply>`: an intent's or a control's tap, run before the app's
 ///   door is wired, as on a cold launch: `WatchControlOpener.open`, what their `perform()` calls.
+/// - `kept=<note|ask|requests|lastReply>`: a control's tap whose intent the system ran in the
+///   widget extension: the place waits in the App Group, as `WatchControlOpener.arrive` leaves it
+///   there, and the app opens it when it comes to the front.
 /// - `tap=<mic|ask|chat|reply>`: Home's and the chat's buttons, a moment after launch: the calls
 ///   those buttons make.
 /// - `fakemic`: a recorder that hears nothing and writes a stand-in clip, for a simulator without
@@ -74,6 +77,10 @@ enum WatchSmoke {
         if steps.contains("staleCall") {
             WatchCallCenter.shared.mirror(.idle)
             WatchTrace.log("smoke: after the phone's idle the Watch holds \(WatchCallCenter.shared.tracked == nil ? "no call" : "a call")")
+        }
+        if let name = value("kept") {
+            WatchPendingEntry.hold(name, at: Date(), in: WatchWidgetStatus.sharedDefaults())
+            WatchTrace.log("smoke: \(name) kept in the App Group, as the extension leaves it")
         }
         if let name = value("open") {
             guard let target = JarvisWatchTarget(rawValue: name) else {
