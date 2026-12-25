@@ -33,7 +33,8 @@ struct RequestsControl: ControlWidget {
     }
 }
 
-/// The marked chat, at its newest message.
+/// The marked chat, at its newest message. Its intent is an `OpenIntent`, the other documented
+/// way for a control to open its app, until a real Watch has shown which one it takes.
 @available(watchOS 26.0, *)
 struct LastReplyControl: ControlWidget {
     var body: some ControlWidgetConfiguration {

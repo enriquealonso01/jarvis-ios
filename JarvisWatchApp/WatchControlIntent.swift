@@ -33,7 +33,8 @@ enum JarvisWatchTarget: String, Sendable {
 // extension both compile this file, as Apple requires of a control that opens its app.
 //
 // Not proven before a real wrist: a simulator cannot tap a placed control. What ran, and in
-// which process, is in the Watch's trace (`entry control=… perform`, `app:` or `ext:`).
+// which process, is in the Watch's trace (`entry control=… perform`, `app:` or `ext:`). Until a
+// wrist has shown which shape watchOS takes, Last reply is built the other way (see it below).
 
 /// Records a note for a new chat.
 @available(watchOS 26.0, *)
@@ -83,20 +84,41 @@ struct RequestsControlIntent: AppIntent {
     }
 }
 
-/// Opens the marked chat at its newest message.
+/// Opens the marked chat at its newest message. Built the other way on purpose: an `OpenIntent`,
+/// which is what Apple documents for a control that opens its app, here without build 129's
+/// hand-made parameter initializer and with a target type of its own. The three controls above
+/// are plain intents. Whichever of the two shapes opens the app on a real Watch is the one all
+/// four keep; the trace says which ran (`entry control(open)=…` against `entry control=…`).
 @available(watchOS 26.0, *)
-struct LastReplyControlIntent: AppIntent {
+struct LastReplyControlIntent: OpenIntent {
     static var title: LocalizedStringResource = "Last reply"
     /// Siri and Shortcuts have `OpenLastReplyIntent`.
     static var isDiscoverable: Bool = false
-    /// The app comes to the front before `perform()` runs.
-    static var supportedModes: IntentModes { .foreground(.immediate) }
+
+    @Parameter(title: "Last reply")
+    var target: JarvisLastReplyScreen
+
+    init() {
+        target = .lastReply
+    }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        WatchControlOpener.arrive(.lastReply, by: "control")
+        WatchControlOpener.arrive(.lastReply, by: "control(open)")
         return .result()
     }
+}
+
+/// What `LastReplyControlIntent` opens: only the marked chat. App Intents takes a single
+/// `OpenIntent` for each type of target, so this one has its own.
+@available(watchOS 26.0, *)
+enum JarvisLastReplyScreen: String, AppEnum {
+    case lastReply
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Last reply")
+    static let caseDisplayRepresentations: [JarvisLastReplyScreen: DisplayRepresentation] = [
+        .lastReply: DisplayRepresentation(title: "Last reply"),
+    ]
 }
 
 /// The intents' one door into the Watch app. The app wires `opener` at launch; a tap that arrives
