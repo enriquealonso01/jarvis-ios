@@ -84,16 +84,18 @@ for label, bundle in bundles.items():
         actions = json.loads(raw).get("actions", {})
     except ValueError:
         actions = {}
-    print(f"{label}: {len(actions)} intents: {', '.join(sorted(actions))}")
+    print(f"{label}: {len(actions)} intents")
+    # What the system reads to decide where an intent runs and whether the app comes forward.
+    for name in sorted(actions):
+        fields = actions[name]
+        shown = {key: value for key, value in fields.items()
+                 if any(word in key.lower() for word in ("mode", "openapp", "foreground", "discoverable", "protocol"))}
+        shown["parameters"] = [parameter.get("name") for parameter in fields.get("parameters", [])]
+        print(f"{label}: {name} {json.dumps(shown, sort_keys=True, default=str)[:600]}")
     for name in wanted:
         if name not in raw:
             print(f"{label}: MISSING {name}")
             bad = True
-            continue
-        fields = actions.get(name, {})
-        shown = {key: value for key, value in fields.items()
-                 if any(word in key.lower() for word in ("mode", "openapp", "foreground", "discoverable"))}
-        print(f"{label}: {name} {json.dumps(shown, sort_keys=True)}")
 sys.exit(1 if bad else 0)
 PY
 INTENTS=$?
