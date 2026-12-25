@@ -303,7 +303,9 @@ final class WatchModel {
     func apply(_ snapshot: WatchSnapshot) {
         hasSnapshot = true
         signedIn = snapshot.signedIn
-        sessions = snapshot.sessions
+        // A signed-in phone that sends no chats at all could not read them (a read that failed
+        // leaves the list short): the chats already here stay, rather than Home going empty.
+        if !(snapshot.signedIn && snapshot.sessions.isEmpty && !sessions.isEmpty) { sessions = snapshot.sessions }
         // The marked chat stays marked, with the phone's newer title; one that is gone makes
         // room for the first on the list. Not while it is on screen, where a reply tapped would go
         // to a chat the owner is not reading, nor when the phone could not read the list at all.

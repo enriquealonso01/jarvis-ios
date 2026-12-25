@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 import WatchConnectivity
 
 /// The slice of `WCSession` the link uses, so a test can stand in for the Watch.
@@ -80,6 +81,10 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     private var callObservation: AnyCancellable?
     /// What the Watch last heard, so an unchanged snapshot is not sent again.
     private var sentSnapshot: WatchSnapshot?
+    /// The chats of the last read that reached the host. A read that fails (the phone woken in
+    /// a pocket, a slow network) sends these again rather than an empty list: an empty list
+    /// left the Watch with no chat to send to, and in build 125 with nothing that worked.
+    private var lastReadSessions: [WatchSession] = []
 
     /// True while the cadence reads run: once a Watch is known, and only then.
     var isReading: Bool { loop != nil }
@@ -187,10 +192,14 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             defer { client.close() }
             do {
                 try await client.connect()
-                snapshot.sessions = await sessions(via: client)
+                let read = await sessions(via: client)
+                if !read.isEmpty { lastReadSessions = read }
+                snapshot.sessions = read.isEmpty ? lastReadSessions : read
                 await watcher.read(via: client)
             } catch {
-                JarvisClientLog.record("watch", "read failed: \(HermesConnectionLog.reason(error))")
+                snapshot.sessions = lastReadSessions
+                JarvisClientLog.record("watch", "read failed: \(HermesConnectionLog.reason(error)), "
+                                       + "sent the last \(lastReadSessions.count) chats again")
             }
         } else {
             snapshot.signedIn = false
@@ -566,13 +575,21 @@ extension PhoneWatchLink {
                              replyHandler: @escaping ([String: Any]) -> Void) {
         guard let parsed = WatchMessage(dictionary: message) else { replyHandler([:]); return }
         nonisolated(unsafe) let reply = replyHandler
-        Task { @MainActor in reply(await self.handle(parsed)?.dictionary ?? [:]) }
+        Task { @MainActor in
+            // The Watch's message woke a backgrounded phone: without this iOS may suspend it
+            // again before the host answered, and the Watch gets a timeout instead of its chats.
+            let awake = UIApplication.shared.beginBackgroundTask(withName: "jarvis.watch") {}
+            defer { if awake != .invalid { UIApplication.shared.endBackgroundTask(awake) } }
+            reply(await self.handle(parsed)?.dictionary ?? [:])
+        }
     }
 
     /// What the Watch queued while the phone was out of reach: its reply is queued back.
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         guard let parsed = WatchMessage(dictionary: userInfo) else { return }
         Task { @MainActor in
+            let awake = UIApplication.shared.beginBackgroundTask(withName: "jarvis.watch") {}
+            defer { if awake != .invalid { UIApplication.shared.endBackgroundTask(awake) } }
             guard let answer = await self.handle(parsed) else { return }
             self.deliver(answer)
         }
