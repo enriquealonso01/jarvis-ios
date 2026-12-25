@@ -63,6 +63,43 @@ if [[ -z "$APP" ]]; then echo "error: no JarvisWatchApp.app under $BUILD"; find 
 BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
 echo "built $APP ($BUNDLE)"
 
+echo "== app intents in the bundles"
+# A control that opens its app needs its intent in both the app and the widget extension (Apple).
+# What the build wrote for the system is read here: the four control intents must be in both.
+python3 - "$APP" > "$OUT/appintents.txt" <<'PY'
+import glob, json, os, sys
+app = sys.argv[1]
+wanted = ["VoiceNoteControlIntent", "AskJarvisControlIntent", "RequestsControlIntent", "LastReplyControlIntent"]
+extensions = sorted(glob.glob(os.path.join(app, "PlugIns", "*.appex")))
+bundles = {"app": app, "widget extension": extensions[0] if extensions else os.path.join(app, "PlugIns", "none.appex")}
+bad = False
+for label, bundle in bundles.items():
+    path = os.path.join(bundle, "Metadata.appintents", "extract.actionsdata")
+    if not os.path.exists(path):
+        print(f"{label}: no Metadata.appintents at {path}")
+        bad = True
+        continue
+    raw = open(path, encoding="utf-8", errors="replace").read()
+    try:
+        actions = json.loads(raw).get("actions", {})
+    except ValueError:
+        actions = {}
+    print(f"{label}: {len(actions)} intents: {', '.join(sorted(actions))}")
+    for name in wanted:
+        if name not in raw:
+            print(f"{label}: MISSING {name}")
+            bad = True
+            continue
+        fields = actions.get(name, {})
+        shown = {key: value for key, value in fields.items()
+                 if any(word in key.lower() for word in ("mode", "openapp", "foreground", "discoverable"))}
+        print(f"{label}: {name} {json.dumps(shown, sort_keys=True)}")
+sys.exit(1 if bad else 0)
+PY
+INTENTS=$?
+cat "$OUT/appintents.txt"
+if [[ $INTENTS -ne 0 ]]; then echo "error: a control's intent is not in both bundles"; exit 1; fi
+
 echo "== boot"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b || { echo "error: the simulator did not boot"; exit 1; }
@@ -122,6 +159,8 @@ scenario 20-last-reply-no-chat    "nochat,open=lastReply"                      6
 scenario 21-stale-call-then-note  "chat,staleCall,fakemic,open=note"           6
 scenario 22-on-call-shortcut      "chat,onCall,fakemic,open=ask"               6
 scenario 23-held-replies          "chat,held"                                  6
+scenario 24-control-kept-note     "nochat,fakemic,kept=note"                   7
+scenario 25-control-kept-requests "chat,kept=requests"                         7
 
 ls -la "$OUT" | tail -60
 exit $FAILED

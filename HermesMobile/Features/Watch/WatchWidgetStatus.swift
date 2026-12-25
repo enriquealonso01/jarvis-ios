@@ -161,6 +161,31 @@ extension WatchDeepLink {
     }
 }
 
+/// A way in that ran outside the Watch app: a control's intent the system ran in the widget
+/// extension, which can open nothing. Its place waits here, in the App Group's defaults, for the
+/// app, and only briefly: kept longer it would open the microphone by itself the next time the
+/// app is opened for something else. Foundation only.
+enum WatchPendingEntry {
+    static let targetKey = "watch.entry.pending.target"
+    static let dateKey = "watch.entry.pending.at"
+    /// How long a kept place is still what the owner meant.
+    static let life: TimeInterval = 20
+
+    static func hold(_ target: String, at date: Date, in defaults: UserDefaults) {
+        defaults.set(target, forKey: targetKey)
+        defaults.set(date.timeIntervalSince1970, forKey: dateKey)
+    }
+
+    /// The kept place, which leaves either way; nil when none waits or it waited too long.
+    static func take(from defaults: UserDefaults, now: Date) -> String? {
+        guard let target = defaults.string(forKey: targetKey) else { return nil }
+        let age = now.timeIntervalSince1970 - defaults.double(forKey: dateKey)
+        defaults.removeObject(forKey: targetKey)
+        defaults.removeObject(forKey: dateKey)
+        return (0...life).contains(age) ? target : nil
+    }
+}
+
 /// The Watch's trace lines on their way to the phone, kept in the App Group's defaults so a line
 /// written by the widget extension's process (a control's intent run there) reaches the phone
 /// the next time the app runs. Oldest first, at most `limit`. Foundation only.

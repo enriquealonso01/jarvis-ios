@@ -219,6 +219,7 @@ final class WatchModel {
     func becameActive() {
         WatchTrace.log("active")
         isInFront = true
+        openKeptEntry()
         // An activation that failed is asked for again, or what waits here would wait for a relaunch.
         if linkReady, !link.isActivated { link.activate() }
         if stack.last == .chat { startChatLoop() }
@@ -231,6 +232,21 @@ final class WatchModel {
                 if self.stack.last != .chat { await self.readChat() }
                 try? await Task.sleep(for: Self.pollInterval)
             }
+        }
+    }
+
+    /// A control whose intent the system ran in the widget extension left its place in the App
+    /// Group (`WatchControlOpener.arrive`): it opens now, and is looked for once more a moment
+    /// later, as shared defaults can reach this process after the app is already in front.
+    private func openKeptEntry() {
+        if let target = WatchControlOpener.takeKept() {
+            open(target.link, from: "control kept by the extension")
+            return
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let self, self.isInFront, let target = WatchControlOpener.takeKept() else { return }
+            self.open(target.link, from: "control kept by the extension")
         }
     }
 

@@ -102,6 +102,24 @@ final class WatchWidgetStatusTests: XCTestCase {
         XCTAssertEqual(WatchDeepLink.home.entry(hasChat: false, onCall: false), .home)
     }
 
+    func testAPlaceAControlLeftForTheAppOpensOnceAndOnlyWhileFresh() {
+        let tapped = Date(timeIntervalSince1970: 1_000)
+        XCTAssertNil(WatchPendingEntry.take(from: defaults, now: tapped), "Nothing waits")
+
+        WatchPendingEntry.hold("note", at: tapped, in: defaults)
+        XCTAssertEqual(WatchPendingEntry.take(from: defaults, now: tapped.addingTimeInterval(2)), "note")
+        XCTAssertNil(WatchPendingEntry.take(from: defaults, now: tapped.addingTimeInterval(3)), "It leaves once")
+
+        // Kept too long it would open the microphone by itself at the app's next opening.
+        WatchPendingEntry.hold("ask", at: tapped, in: defaults)
+        XCTAssertNil(WatchPendingEntry.take(from: defaults, now: tapped.addingTimeInterval(WatchPendingEntry.life + 1)))
+        XCTAssertNil(WatchPendingEntry.take(from: defaults, now: tapped.addingTimeInterval(1)), "A stale place is gone, not waiting")
+
+        // A clock that moved back does not make an old place fresh.
+        WatchPendingEntry.hold("requests", at: tapped, in: defaults)
+        XCTAssertNil(WatchPendingEntry.take(from: defaults, now: tapped.addingTimeInterval(-5)))
+    }
+
     func testTraceLinesWaitInTheAppGroupOldestFirstAndLeaveOnce() {
         for index in 0..<(WatchTraceInbox.limit + 5) { WatchTraceInbox.append("line \(index)", to: defaults) }
         let lines = WatchTraceInbox.drain(defaults)
