@@ -28,7 +28,10 @@ enum JarvisWatchTarget: String, Sendable {
 // metadata in both said `openAppWhenRun` and foreground, the same as the shortcuts' intents
 // (`ci/watch_smoke.sh` prints it). On the owner's Watch (watchOS 27.0) Control Center still
 // answered a tap with "Voice Note failed": the app never came forward and `perform()` ran in
-// neither process, while the Action button's shortcut intent reached the app and recorded.
+// neither process, while the Voice note shortcut, run from the Shortcuts list, reached the app
+// and recorded. (Not from the Action button: on that Watch the Action button's Shortcut list
+// shows no app shortcuts at all, cause not looked into, so a control is also the only way to
+// put Voice note on the Action button.)
 // All that set the control's intent apart from those was the system's open-entity protocol and
 // its `target` parameter. Why watchOS fails that is not known from here.
 //
