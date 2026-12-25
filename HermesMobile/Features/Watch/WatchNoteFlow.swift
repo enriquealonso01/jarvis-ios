@@ -107,3 +107,67 @@ struct WatchNoteFlow: Equatable, Sendable {
         if isWithPhone { phase = .failed(reason, mayRetry: mayRetry) }
     }
 }
+
+/// The Watch's recorded notes on disk: each clip's audio, and beside it what the note is for as
+/// long as the system has not taken it. Send writes both down before anything else, so a link that
+/// is not up, or an app that is closed, loses nothing: whatever waits is handed over at the next
+/// chance. Handing one over twice is safe, as the phone takes an id once (`WatchClipLedger`).
+/// Foundation only, so the phone's tests cover it.
+struct WatchClipShelf {
+    /// A clip nothing answered for in this long goes.
+    static let keptFor: TimeInterval = 14 * 86_400
+
+    let directory: URL
+
+    init(directory: URL) {
+        self.directory = directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    func audioURL(_ id: String) -> URL { directory.appendingPathComponent(id + ".m4a") }
+    private func noteURL(_ id: String) -> URL { directory.appendingPathComponent(id + ".json") }
+
+    /// Writes down that `clip` is to be handed over. False when the disk would not take it.
+    func keep(_ clip: WatchClip) -> Bool {
+        guard let data = try? JSONEncoder().encode(clip) else { return false }
+        return (try? data.write(to: noteURL(clip.id), options: .atomic)) != nil
+    }
+
+    /// The clips the system has not taken, oldest first.
+    var waiting: [WatchClip] {
+        files(withExtension: "json")
+            .compactMap { try? JSONDecoder().decode(WatchClip.self, from: Data(contentsOf: $0)) }
+            .filter { FileManager.default.fileExists(atPath: audioURL($0.id).path) }
+            .sorted { $0.recordedAt < $1.recordedAt }
+    }
+
+    /// Offers every waiting clip to `take`, the system's transfer. One it takes waits here no more
+    /// (its audio stays until the phone answers); one it does not stays for the next time.
+    func handOver(_ take: (WatchClip, URL) -> Bool) -> [(clip: WatchClip, isTaken: Bool)] {
+        waiting.map { clip in
+            let isTaken = take(clip, audioURL(clip.id))
+            if isTaken { try? FileManager.default.removeItem(at: noteURL(clip.id)) }
+            return (clip, isTaken)
+        }
+    }
+
+    /// The phone answered for the clip, or its owner dropped it.
+    func remove(_ id: String) {
+        try? FileManager.default.removeItem(at: noteURL(id))
+        try? FileManager.default.removeItem(at: audioURL(id))
+    }
+
+    /// Lets go of old audio nothing answered for. A clip still waiting stays, however old.
+    func clearOld(now: Date) {
+        let waiting = Set(waiting.map(\.id))
+        for file in files(withExtension: "m4a") where !waiting.contains(file.deletingPathExtension().lastPathComponent) {
+            let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
+            if now.timeIntervalSince(changed) > Self.keptFor { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    private func files(withExtension name: String) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension == name }
+    }
+}

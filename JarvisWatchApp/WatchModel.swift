@@ -64,7 +64,8 @@ final class WatchModel {
     /// a tick says hello again instead of only asking for the snapshot.
     @ObservationIgnored private var acknowledgedToken: String?
     @ObservationIgnored private var categories: [String: UNNotificationCategory] = [:]
-    @ObservationIgnored private let clipsURL: URL
+    /// Recorded notes on disk, until the phone answered for them.
+    @ObservationIgnored private let shelf: WatchClipShelf
     /// What a note records with. The smoke puts a stand-in here.
     @ObservationIgnored var makeRecorder: @MainActor () -> any WatchNoteRecording = { WatchRecorder() }
     /// The recorder of the note on screen, while its microphone is open or opening.
@@ -143,8 +144,7 @@ final class WatchModel {
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         storeURL = support.appendingPathComponent("watch-requests.json")
         outboxURL = support.appendingPathComponent("watch-outbox.json")
-        clipsURL = support.appendingPathComponent("clips", isDirectory: true)
-        try? FileManager.default.createDirectory(at: clipsURL, withIntermediateDirectories: true)
+        shelf = WatchClipShelf(directory: support.appendingPathComponent("clips", isDirectory: true))
         store = WatchRequestsStore.load(from: storeURL) ?? WatchRequestsStore()
         outbox = WatchVoiceNoteOutbox.load(from: outboxURL) ?? WatchVoiceNoteOutbox()
         selectedSession = defaults.data(forKey: Self.selectedKey).flatMap { try? JSONDecoder().decode(WatchSession.self, from: $0) }
@@ -170,17 +170,18 @@ final class WatchModel {
         let info = Bundle.main.infoDictionary ?? [:]
         WatchTrace.log("launch build \(info["CFBundleVersion"] as? String ?? "?") (\(info["CFBundleShortVersionString"] as? String ?? "?")) "
                        + "watchOS \(WKInterfaceDevice.current().systemVersion), marked chat \(selectedSession == nil ? "none" : "yes"), "
-                       + "replies waiting \(outbox.notes.count)")
-        clearOldClips()
+                       + "replies waiting \(outbox.notes.count), clips waiting \(shelf.waiting.count)")
+        shelf.clearOld(now: Date())
         link.onActivated = { [weak self] in
             guard let self else { return }
             self.linkReady = true
-            self.countWaitingClips()
             WatchTrace.log("link activated=\(Self.yesNo(self.link.isActivated)) reachable=\(Self.yesNo(self.link.isReachable))")
+            // What an earlier launch, or a Send before this moment, could not hand over.
+            self.handOverClips()
             WatchTrace.flush()
         }
         link.onMessage = { [weak self] message in self?.receive(message) }
-        link.onClipTransferred = { [weak self] id, failure in self?.transferEnded(id, failure: failure) }
+        link.onClipTransferred = { [weak self] clip, failure in self?.transferEnded(clip, failure: failure) }
         link.onReachability = { [weak self] reachable in self?.reachabilityChanged(reachable) }
         link.activate()
         WatchTrace.connect { [weak self] lines in self?.link.post(.log(lines)) ?? false }
@@ -218,6 +219,8 @@ final class WatchModel {
     func becameActive() {
         WatchTrace.log("active")
         isInFront = true
+        // An activation that failed is asked for again, or what waits here would wait for a relaunch.
+        if linkReady, !link.isActivated { link.activate() }
         if stack.last == .chat { startChatLoop() }
         guard poll == nil else { return }
         poll = Task { [weak self] in
@@ -245,6 +248,7 @@ final class WatchModel {
         isReachable = reachable
         guard reachable else { return }
         WatchTrace.flush()
+        handOverClips()
         Task {
             await greetOrFetch()
             await sendHeldNotes()
@@ -471,8 +475,6 @@ final class WatchModel {
     /// An id as the trace and the phone's log tell it.
     private static func short(_ id: String) -> String { String(id.prefix(8)) }
 
-    private func clipURL(_ id: String) -> URL { clipsURL.appendingPathComponent(id + ".m4a") }
-
     private func startRecording() {
         let id = noteFlow.clip.id
         let recorder = makeRecorder()
@@ -491,7 +493,7 @@ final class WatchModel {
             for attempt in 1...Self.startTries {
                 guard !Task.isCancelled, noteFlow.clip.id == id else { return }
                 do {
-                    try recorder.start(writingTo: clipURL(id))
+                    try recorder.start(writingTo: shelf.audioURL(id))
                     noteFlow.started(at: Date())
                     WatchTrace.log("recording started \(Self.short(id)) try=\(attempt)")
                     WKInterfaceDevice.current().play(.start)
@@ -509,7 +511,7 @@ final class WatchModel {
         guard !Task.isCancelled, noteFlow.clip.id == id else { return }
         WatchTrace.log("recording could not start \(Self.short(id)): \(why)")
         recorder = nil
-        removeClip(id)
+        shelf.remove(id)
         noteFlow.couldNotStart(reason)
         WKInterfaceDevice.current().play(.failure)
     }
@@ -528,12 +530,12 @@ final class WatchModel {
         self.recorder = nil
         let id = noteFlow.clip.id
         let seconds = recorder.stop()
-        let size = try? FileManager.default.attributesOfItem(atPath: clipURL(id).path)[.size] as? Int
+        let size = try? FileManager.default.attributesOfItem(atPath: shelf.audioURL(id).path)[.size] as? Int
         let bytes = size ?? 0
         WatchTrace.log("recording stopped \(Self.short(id)): \(String(format: "%.1f", seconds)) s, \(bytes) bytes")
         noteFlow.stopped(seconds: seconds, bytes: bytes, nothingRecorded: String(localized: "Nothing was recorded."))
         if case .stopped = noteFlow.phase { return }
-        removeClip(id)
+        shelf.remove(id)
         WKInterfaceDevice.current().play(.failure)
         if noteFlow.phase == .tooShort {
             WatchTrace.log("too short \(Self.short(id)): dropped")
@@ -541,43 +543,50 @@ final class WatchModel {
         }
     }
 
-    /// Send, and Try again: stops the recording and hands the clip to the system, which delivers
-    /// it to the iPhone app even when that is not running, and even after this one closed. With
-    /// the phone out of reach it waits, and the screen says so.
+    /// Send, and Try again: stops the recording, writes the note down and hands the clip to the
+    /// system, which delivers it to the iPhone app even when that is not running, and even after
+    /// this one closed. Nothing is waited for: with no link yet, or the phone out of reach, the
+    /// screen says the note goes later, and closes.
     func sendNote() {
         stopRecording()
         guard noteFlow.send() else { return }
         let clip = noteFlow.clip
         settlingTask?.cancel()
-        Task {
-            await link.whenActivated()
-            guard handOver(clip) else {
-                WatchTrace.log("transfer refused \(Self.short(clip.id)): no link to the iPhone")
-                if noteFlow.clip.id == clip.id {
-                    noteFlow.failed(String(localized: "The note did not reach the iPhone."), mayRetry: true)
-                }
-                WKInterfaceDevice.current().play(.failure)
-                return
-            }
-            countWaitingClips()
-            WatchTrace.log("transfer queued \(Self.short(clip.id)) \(clip.isAsk ? "ask" : "note") "
-                           + "to=\(clip.session == nil ? "new chat" : "its chat") reachable=\(Self.yesNo(isReachable))")
-            guard noteFlow.clip.id == clip.id, noteFlow.phase == .sending else { return }
-            guard isReachable else {
-                noteFlow.queued()
-                WKInterfaceDevice.current().play(.notification)
-                closeNoteScreen(after: Self.lineShowsFor)
-                return
-            }
-            waitForThePhone(clip.id)
+        guard shelf.keep(clip) || handOver(clip, file: shelf.audioURL(clip.id)) else {
+            WatchTrace.log("send \(Self.short(clip.id)): could not be written down, nor handed over")
+            noteFlow.failed(String(localized: "The note did not reach the iPhone."), mayRetry: true)
+            WKInterfaceDevice.current().play(.failure)
+            return
         }
+        WatchTrace.log("send \(Self.short(clip.id)): kept on the Watch, link=\(Self.yesNo(link.isActivated)) reachable=\(Self.yesNo(isReachable))")
+        handOverClips()
+        if isReachable { waitForThePhone(clip.id) } else { showQueued(clip.id) }
     }
 
-    private func handOver(_ clip: WatchClip) -> Bool {
+    /// The note goes when it can: said, and the screen closes.
+    private func showQueued(_ id: String) {
+        WatchTrace.log("queued line shown \(Self.short(id))")
+        noteFlow.queued()
+        WKInterfaceDevice.current().play(.notification)
+        closeNoteScreen(after: Self.lineShowsFor)
+    }
+
+    /// Hands every waiting clip to the system: at Send, when the link activates (so at each
+    /// launch), and when the phone comes into reach.
+    private func handOverClips() {
+        for (clip, isTaken) in shelf.handOver(handOver) {
+            WatchTrace.log(isTaken
+                ? "transfer queued \(Self.short(clip.id)) \(clip.isAsk ? "ask" : "note") to=\(clip.session == nil ? "new chat" : "its chat")"
+                : "transfer waits \(Self.short(clip.id)): the link is not up")
+        }
+        countWaitingClips()
+    }
+
+    private func handOver(_ clip: WatchClip, file: URL) -> Bool {
         #if DEBUG
-        if smokeInReach { return true }
+        if smokeLinkIsUp { return true }
         #endif
-        return link.transfer(clip, file: clipURL(clip.id))
+        return link.transfer(clip, file: file)
     }
 
     /// The phone has the clip and is on it. Without a word for a while the screen says so and
@@ -592,15 +601,17 @@ final class WatchModel {
         }
     }
 
-    /// The system delivered a clip, or gave up on it.
-    private func transferEnded(_ id: String, failure: String?) {
-        countWaitingClips()
+    /// The system delivered a clip, or gave up on it: then it waits here again, for the next chance.
+    private func transferEnded(_ clip: WatchClip, failure: String?) {
+        defer { countWaitingClips() }
         guard let failure else {
-            WatchTrace.log("transfer delivered \(Self.short(id))")
+            WatchTrace.log("transfer delivered \(Self.short(clip.id))")
             return
         }
-        WatchTrace.log("transfer failed \(Self.short(id)): \(failure)")
-        clipFailed(id, reason: String(localized: "The note did not reach the iPhone."), mayRetry: true)
+        guard !sentClips.contains(clip.id) else { return }
+        let isKept = shelf.keep(clip)
+        WatchTrace.log("transfer failed \(Self.short(clip.id)): \(failure), \(isKept ? "waits again" : "not kept")")
+        if stack.last == .note, noteFlow.clip.id == clip.id, noteFlow.phase == .sending { showQueued(clip.id) }
     }
 
     /// What the phone did with a clip. A sent Ask opens its new chat here, and its answer is read
@@ -615,7 +626,7 @@ final class WatchModel {
             return
         }
         sentClips.insert(result.id)
-        removeClip(result.id)
+        shelf.remove(result.id)
         WatchTrace.log("result \(Self.short(result.id)): sent, chat=\(Self.yesNo(result.session != nil)) words=\(Self.wordCount(result.transcript))")
         WKInterfaceDevice.current().play(.success)
         let isOnScreen = stack.last == .note && noteFlow.clip.id == result.id
@@ -643,9 +654,9 @@ final class WatchModel {
         if stack.last == .note, noteFlow.clip.id == id, noteFlow.isWithPhone {
             settlingTask?.cancel()
             noteFlow.failed(reason, mayRetry: mayRetry)
-            if !mayRetry { removeClip(id) }
+            if !mayRetry { shelf.remove(id) }
         } else {
-            removeClip(id)
+            shelf.remove(id)
             notice = reason
         }
     }
@@ -697,19 +708,8 @@ final class WatchModel {
             _ = recorder.stop()
         }
         switch noteFlow.phase {
-        case .starting, .recording, .stopped, .blocked, .tooShort, .failed: removeClip(noteFlow.clip.id)
+        case .starting, .recording, .stopped, .blocked, .tooShort, .failed: shelf.remove(noteFlow.clip.id)
         case .sending, .queued, .onItsWay, .sent: break
-        }
-    }
-
-    private func removeClip(_ id: String) { try? FileManager.default.removeItem(at: clipURL(id)) }
-
-    /// A clip stays until the phone answered for it. One nothing answered for in two weeks goes.
-    private func clearOldClips() {
-        let files = (try? FileManager.default.contentsOfDirectory(at: clipsURL, includingPropertiesForKeys: [.creationDateKey])) ?? []
-        for file in files {
-            let made = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
-            if Date().timeIntervalSince(made) > 14 * 86_400 { try? FileManager.default.removeItem(at: file) }
         }
     }
 
@@ -717,7 +717,7 @@ final class WatchModel {
     var notesWaiting: Int { outbox.notes.count + clipsWaiting }
 
     private func countWaitingClips() {
-        clipsWaiting = link.clipsWaiting
+        clipsWaiting = link.clipsWaiting + shelf.waiting.count
         publishWidgetStatus()
     }
 
@@ -1169,15 +1169,21 @@ final class WatchModel {
     // MARK: The smoke's seams (`WatchSmoke`)
 
     @ObservationIgnored var smokeHoldsResults = false
-    @ObservationIgnored private var smokeInReach = false
+    @ObservationIgnored private var smokeLinkIsUp = false
 
     /// A message as the phone would send it.
     func smokeReceive(_ message: WatchMessage) { receive(message) }
 
     /// The phone is taken to be in reach, and to have a clip handed over.
     func smokePhoneInReach() {
-        smokeInReach = true
+        smokeLinkIsUp = true
         isReachable = true
+    }
+
+    /// The link comes up after a Send it could not take, the phone still out of reach.
+    func smokeLinkUp() {
+        smokeLinkIsUp = true
+        handOverClips()
     }
 
     /// Two quick replies that wait, one of them refused.

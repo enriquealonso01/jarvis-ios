@@ -21,6 +21,7 @@ import Foundation
 /// - `send`: three seconds after the tap, the note screen's Send.
 /// - `answer=<sent|failed>`: the phone is taken to be in reach, and two seconds after Send it
 ///   says this. No phone is there: only what the Watch does with the answer is shown.
+/// - `linkup`: five seconds after Send, the link to the phone comes up.
 /// - `stay`: how a send went stays on screen, for a screenshot.
 @MainActor
 enum WatchSmoke {
@@ -106,6 +107,10 @@ enum WatchSmoke {
             try? await Task.sleep(for: .seconds(3))
             if answer != nil { model.smokePhoneInReach() }
             model.sendNote()
+            if steps.contains("linkup") {
+                try? await Task.sleep(for: .seconds(5))
+                model.smokeLinkUp()
+            }
             guard let answer else { return }
             try? await Task.sleep(for: .seconds(2))
             let clip = model.noteFlow.clip

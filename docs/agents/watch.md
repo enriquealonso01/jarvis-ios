@@ -43,7 +43,11 @@ the call on its speaker. The call screen says so the first time.
   `audio` background mode keeps it going when the wrist comes down). Send (the
   double tap's target) stops the clip and hands it to `WCSession.transferFile`
   with a `WatchClip` as its metadata; the system queues it, wakes an iPhone app
-  that is not running, and keeps it if the Watch app is closed. The phone
+  that is not running, and keeps it if the Watch app is closed. Send waits for
+  nothing: the clip and what it is are on disk first (`WatchClipShelf`), and
+  whatever the link could not take is handed over when it activates (so at each
+  launch) or the phone comes into reach; a transfer the system gives up on
+  waits there again. The phone
   sends it to a **new chat**, as its own Quick Voice does, and answers with a
   `WatchClipResult`. The screen says **Sending…** until then, **Sent to a new
   chat.** and closes; out of reach, that the note goes when the iPhone is in

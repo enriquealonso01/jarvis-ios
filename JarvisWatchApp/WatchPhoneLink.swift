@@ -56,8 +56,8 @@ final class WatchPhoneLink: NSObject, WCSessionDelegate {
     var onActivated: (() -> Void)?
     /// A message the phone sent on its own.
     var onMessage: ((WatchMessage) -> Void)?
-    /// The system delivered a clip, or gave up on it: its id, and the error in a few words.
-    var onClipTransferred: ((String, String?) -> Void)?
+    /// The system delivered a clip, or gave up on it: the clip, and the error in a few words.
+    var onClipTransferred: ((WatchClip, String?) -> Void)?
     /// The phone came into reach, or left it. Also called once activation completes.
     var onReachability: ((Bool) -> Void)?
 
@@ -142,9 +142,9 @@ extension WatchPhoneLink {
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: (any Error)?) {
         let file = fileTransfer.file
-        let id = WatchClip(metadata: file.metadata, fileName: file.fileURL.lastPathComponent).id
+        let clip = WatchClip(metadata: file.metadata, fileName: file.fileURL.lastPathComponent)
         let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
-        Task { @MainActor in self.onClipTransferred?(id, failure) }
+        Task { @MainActor in self.onClipTransferred?(clip, failure) }
     }
 
     /// What the phone sent on its own: its reply to a queued message, or a state it pushes.

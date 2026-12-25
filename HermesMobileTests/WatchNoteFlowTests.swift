@@ -114,4 +114,62 @@ final class WatchNoteFlowTests: XCTestCase {
         blocked.couldNotStart("Recording could not start.")
         XCTAssertTrue(blocked.takesNewNote(screenUp: true), "Asking again tries the microphone again")
     }
+
+    // MARK: Notes on the Watch's disk
+
+    private func makeShelf() throws -> WatchClipShelf {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return WatchClipShelf(directory: folder)
+    }
+
+    private func record(_ id: String, after seconds: TimeInterval = 0, on shelf: WatchClipShelf) throws -> WatchClip {
+        try Data("clip".utf8).write(to: shelf.audioURL(id))
+        return WatchClip(id: id, recordedAt: start.addingTimeInterval(seconds), isAsk: true)
+    }
+
+    func testANoteSentBeforeTheLinkIsUpWaitsThroughARelaunchAndGoesOnce() throws {
+        let first = try makeShelf()
+        let late = try record("c-2", after: 60, on: first), early = try record("c-1", on: first)
+        XCTAssertTrue(first.keep(late))
+        XCTAssertTrue(first.keep(early))
+        XCTAssertEqual(first.handOver { _, _ in false }.map(\.isTaken), [false, false])
+
+        // The app was closed; its next launch finds both, whole.
+        let relaunched = WatchClipShelf(directory: first.directory)
+        XCTAssertEqual(relaunched.waiting, [early, late], "Oldest first, and still an Ask")
+        var taken: [String] = []
+        _ = relaunched.handOver { clip, file in
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+            taken.append(clip.id)
+            return true
+        }
+        XCTAssertEqual(taken, ["c-1", "c-2"])
+        XCTAssertTrue(relaunched.waiting.isEmpty)
+        XCTAssertTrue(relaunched.handOver { _, _ in true }.isEmpty, "What the system took is not handed over again")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: relaunched.audioURL("c-1").path), "The audio stays until the phone answers")
+        relaunched.remove("c-1")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: relaunched.audioURL("c-1").path))
+    }
+
+    func testATransferTheSystemGaveUpOnWaitsAgain() throws {
+        let shelf = try makeShelf()
+        let clip = try record("c-1", on: shelf)
+        XCTAssertTrue(shelf.keep(clip))
+        _ = shelf.handOver { _, _ in true }
+        XCTAssertTrue(shelf.keep(clip))
+        XCTAssertEqual(shelf.waiting, [clip])
+    }
+
+    func testOldAudioGoesButANoteStillWaitingNeverDoes() throws {
+        let shelf = try makeShelf()
+        let waiting = try record("c-1", on: shelf)
+        XCTAssertTrue(shelf.keep(waiting))
+        _ = try record("c-2", on: shelf)
+        shelf.clearOld(now: Date())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shelf.audioURL("c-2").path), "Its answer may still come")
+        shelf.clearOld(now: Date().addingTimeInterval(WatchClipShelf.keptFor + 60))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shelf.audioURL("c-2").path))
+        XCTAssertEqual(shelf.waiting, [waiting])
+    }
 }

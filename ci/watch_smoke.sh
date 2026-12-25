@@ -108,6 +108,7 @@ scenario 07-shortcut-note-nochat  "nochat,fakemic,open=note"                   6
 scenario 08-shortcut-ask-nochat   "nochat,fakemic,open=ask"                    6
 scenario 09-send-no-phone         "chat,fakemic,tap=mic,send,stay"             9
 scenario 10-send-no-phone-closes  "chat,fakemic,tap=mic,send"                  14
+scenario 10b-link-up-after-send   "chat,fakemic,tap=mic,send,linkup"           15
 scenario 11-mic-cannot-start      "chat,brokenmic,tap=mic"                     8
 scenario 12-sent-new-chat         "chat,fakemic,tap=mic,send,answer=sent,stay" 11
 scenario 13-ask-opens-its-chat    "chat,fakemic,tap=ask,send,answer=sent"      13
