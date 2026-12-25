@@ -26,22 +26,37 @@ struct NoteView: View {
             VStack(spacing: 10) {
                 switch model.noteFlow.phase {
                 case .editing:
-                    words($model.noteFlow.draft, to: model.selectedSession)
-                    if let reason = model.noteFlow.failure { refusal(reason) }
-                    Button { model.sendNote() } label: {
-                        Label("Send", systemImage: "arrow.up.fill").frame(maxWidth: .infinity)
+                    let hasWords = !model.noteFlow.trimmed.isEmpty
+                    destination(model.selectedSession)
+                    // The system's own input, dictation first. It needs no WatchKit controller,
+                    // so it is there whatever became of the automatic dictation.
+                    TextFieldLink(prompt: Text("Speak")) {
+                        Label("Speak", systemImage: "mic.fill").frame(maxWidth: .infinity)
+                    } onSubmit: { words in
+                        model.spoke(words)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.extraLarge)
-                    .handGestureShortcut(.primaryAction)
-                    .disabled(!model.noteFlow.canSend || !model.noteFlow.hasChat)
+                    .tint(hasWords ? .gray : .accentColor)
+                    words($model.noteFlow.draft)
+                    if let reason = model.noteFlow.failure { refusal(reason) }
+                    if hasWords {
+                        Button { model.sendNote() } label: {
+                            Label("Send", systemImage: "arrow.up.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.extraLarge)
+                        .handGestureShortcut(.primaryAction)
+                        .disabled(!model.noteFlow.canSend)
+                    }
                     Button(role: .cancel) { model.cancelNote() } label: {
                         Text("Cancel").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.extraLarge)
                 case .sending:
-                    words($model.noteFlow.draft, to: model.selectedSession)
+                    destination(model.selectedSession)
+                    words($model.noteFlow.draft)
                         .disabled(true)
                         .opacity(0.6)
                     HStack(spacing: 8) {
@@ -77,28 +92,29 @@ struct NoteView: View {
         .onChange(of: model.noteRequest) { _, _ in model.noteScreenAppeared() }
     }
 
-    /// The words, in a box to change them in, under the chat they go to.
-    private func words(_ draft: Binding<String>, to session: WatchSession?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// The chat the words go to: the marked one, or with none marked the phone's newest.
+    private func destination(_ session: WatchSession?) -> some View {
+        Group {
             if let session {
-                (Text("To") + Text(verbatim: ": " + session.title))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Text("To") + Text(verbatim: ": " + session.title)
             } else {
-                // No chat marked yet (a poll snapshot with none arrived while composing): say so,
-                // rather than the line vanishing under a Send that cannot go.
-                Text("No chat yet")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("To") + Text(verbatim: ": ") + Text("newest chat")
             }
-            TextField("Your note", text: draft, axis: .vertical)
-                .lineLimit(3...8)
-                .textFieldStyle(.plain)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.1)))
         }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The words, in a box to change them in.
+    private func words(_ draft: Binding<String>) -> some View {
+        TextField("Your note", text: draft, axis: .vertical)
+            .lineLimit(3...8)
+            .textFieldStyle(.plain)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.1)))
     }
 
     /// Why the phone did not send it, in the phone's words. The words stay, and Send is live.

@@ -9,6 +9,8 @@ protocol PhoneLinkSession: AnyObject {
     func activate(delegate: WCSessionDelegate)
     /// `message` now: `reply` carries what the phone answered, or `failure` why it could not go.
     func send(_ message: [String: Any], reply: @escaping ([String: Any]) -> Void, failure: @escaping (any Error) -> Void)
+    /// `message` when the phone is next in reach, in order (`transferUserInfo`).
+    func queue(_ message: [String: Any])
 }
 
 extension WCSession: PhoneLinkSession {
@@ -20,6 +22,8 @@ extension WCSession: PhoneLinkSession {
     func send(_ message: [String: Any], reply: @escaping ([String: Any]) -> Void, failure: @escaping (any Error) -> Void) {
         sendMessage(message, replyHandler: reply, errorHandler: failure)
     }
+
+    func queue(_ message: [String: Any]) { transferUserInfo(message) }
 }
 
 enum WatchLinkError: Error {
@@ -78,6 +82,17 @@ final class WatchPhoneLink: NSObject, WCSessionDelegate {
                          failure: { continuation.resume(throwing: $0) })
         }
         return WatchMessage(dictionary: reply)
+    }
+
+    /// A message that wants no answer, queued by the system (`transferUserInfo`): delivered in
+    /// order, at once when the phone is in reach and otherwise when it is next, even to an
+    /// iPhone app that is not running. False when nothing could take it: no link, or the
+    /// session not activated yet.
+    @discardableResult
+    func post(_ message: WatchMessage) -> Bool {
+        guard let session, isActivated else { return false }
+        session.queue(message.dictionary)
+        return true
     }
 
     private func activationCompleted(_ state: WCSessionActivationState) {

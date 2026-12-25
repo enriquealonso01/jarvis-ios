@@ -96,6 +96,7 @@ final class WatchCallCenter {
         tracked = Tracked(id: callID, uuid: uuid,
                           state: WatchCallState(callID: callID, state: "ringing", muted: false, transcript: reason))
         lastRungID = callID
+        WatchTrace.log("call ringing")
         provider.reportNewIncomingCall(with: uuid, update: update) { _ in reported() }
         ringTask = Task { [weak self] in
             try? await Task.sleep(for: Self.ringFor)
@@ -179,10 +180,18 @@ final class WatchCallCenter {
     /// another call, and a stale "idle" cannot end a fresh ring. A call the phone is already on
     /// is shown without a ring.
     func mirror(_ state: WatchCallState) {
-        guard let id = state.callID else { return }
+        guard let id = state.callID else {
+            // The phone names no call: one the Watch answered or followed is over there.
+            if let call = tracked, state.ends(trackedID: call.id, isAnswered: call.isAnswered) {
+                WatchTrace.log("call: phone has none, closing the one held here")
+                end(callID: call.id, reason: .remoteEnded)
+            }
+            return
+        }
         guard let call = tracked else {
             if state.isUp {
                 tracked = Tracked(id: id, adopted: true, uuid: nil, state: state)
+                WatchTrace.log("call followed from iPhone")
                 if lastRungID == id {
                     lastRungID = nil
                     WatchModel.shared.notice = String(localized: "Answered on iPhone.")
@@ -232,6 +241,7 @@ final class WatchCallCenter {
         if let uuid = call.uuid { provider.reportCall(with: uuid, endedAt: Date(), reason: reason) }
         redelivery.rememberEnded(callID)
         tracked = nil
+        WatchTrace.log("call ended here")
     }
 }
 

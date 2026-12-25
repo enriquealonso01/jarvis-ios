@@ -59,6 +59,10 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     /// How many transcript pages a chat is read back for its last messages: one holds a hundred
     /// rows, and a turn of many tool calls can fill it.
     static let chatPageLimit = 3
+    /// At most this many of the Watch's trace lines are kept from one message, each cut to this
+    /// length: the log keeps 500 entries a day, and the Watch's must not crowd out the phone's.
+    static let watchLogBatchLimit = 40
+    static let watchLogLineLimit = 200
 
     private let link: (any WatchLinkSession)?
     private let makeClient: @MainActor () -> (any BotTransport)?
@@ -247,7 +251,14 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         case .fetch:
             return .snapshot(await read())
         case .voiceNote(let note):
-            return .voiceNoteResult(id: note.id, outcome: await submitVoiceNote(note))
+            let (outcome, chosen) = await submitVoiceNote(note)
+            return .voiceNoteResult(id: note.id, outcome: outcome, session: chosen)
+        case .log(let lines):
+            // The Watch's own trace, kept with the phone's log that goes to the box.
+            for line in lines.prefix(Self.watchLogBatchLimit) {
+                JarvisClientLog.record("watchapp", String(line.prefix(Self.watchLogLineLimit)))
+            }
+            return nil
         case .answer(let requestID, let choiceID):
             return .answerResult(requestID: requestID, choiceID: choiceID,
                                  outcome: await answer(requestID: requestID, choiceID: choiceID))
@@ -380,34 +391,49 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     /// Submits the Watch's transcript to its chat as the user's own message, the way Quick Voice
     /// sends a note, minus creating a chat: `session.resume`, then `prompt.submit`. A quick
-    /// reply goes without the voice note's marker: it was tapped, not spoken.
-    func submitVoiceNote(_ note: WatchVoiceNote) async -> WatchSendOutcome {
-        guard let client = makeClient() else { return .failed(String(localized: "JARVIS is not signed in.")) }
+    /// reply goes without the voice note's marker: it was tapped, not spoken. A note that names
+    /// no chat (the Watch had none marked) goes to the phone's most recently used one, which is
+    /// returned so the Watch can show it; nil when the note named its own.
+    func submitVoiceNote(_ note: WatchVoiceNote) async -> (WatchSendOutcome, WatchSession?) {
+        guard let client = makeClient() else { return (.failed(String(localized: "JARVIS is not signed in.")), nil) }
         defer { client.close() }
         do {
             try await client.connect()
         } catch {
             JarvisClientLog.record("quickVoice", "connect failed: \(HermesConnectionLog.reason(error))")
-            return .failed(String(localized: "JARVIS could not be reached."))
+            return (.failed(String(localized: "JARVIS could not be reached.")), nil)
         }
+        let newest = note.session == nil ? await sessions(via: client) : []
+        guard let session = Self.destination(for: note, newestFirst: newest) else {
+            JarvisClientLog.record("watch", "note named no chat and JARVIS has none")
+            return (.failed(String(localized: "JARVIS has no chat to send this to yet.")), nil)
+        }
+        let chosen = note.session == nil ? session : nil
+        if chosen != nil { JarvisClientLog.record("watch", "note named no chat: sent to the newest") }
         do {
-            let resumed = try await client.call(.sessionResume(profile: note.session.profile, sessionID: note.session.id,
+            let resumed = try await client.call(.sessionResume(profile: session.profile, sessionID: session.id,
                                                                omitMessages: true))
             guard let runtime = resumed["session_id"].text, !runtime.isEmpty else {
                 JarvisClientLog.record("quickVoice", "session.resume answered without its runtime id")
-                return .failed(String(localized: "The chat could not be opened."))
+                return (.failed(String(localized: "The chat could not be opened.")), chosen)
             }
             let text = note.isSpoken ? VoiceNoteText.message(transcript: note.transcript) : note.transcript
             let submitted = try await client.call(.promptSubmit(sessionID: runtime, text: text))
             guard submitted["status"].text != "rejected" else {
                 JarvisClientLog.record("quickVoice", "prompt.submit rejected")
-                return .failed(String(localized: "The note could not be sent."))
+                return (.failed(String(localized: "The note could not be sent.")), chosen)
             }
-            return .sent
+            return (.sent, chosen)
         } catch {
             JarvisClientLog.record("quickVoice", "prompt.submit failed: \(HermesConnectionLog.reason(error))")
-            return .failed(String(localized: "The note could not be sent."))
+            return (.failed(String(localized: "The note could not be sent.")), chosen)
         }
+    }
+
+    /// The chat a Watch note goes to: the one it names, else the most recently used of
+    /// `newestFirst` (the Watch's own list order); nil when there is none at all.
+    static func destination(for note: WatchVoiceNote, newestFirst: [WatchSession]) -> WatchSession? {
+        note.session ?? newestFirst.first
     }
 
     /// Sends the Watch's answer and reads the verdict. A box approval goes through the store,

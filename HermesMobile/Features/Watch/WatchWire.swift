@@ -20,10 +20,16 @@ enum WatchMessage: Equatable, Sendable {
     case readiness(WatchReadiness, day: String?)
     /// Asks for the end of a chat, to read it on the wrist.
     case readChat(WatchSession)
+    /// A few lines of the Watch's own trace (`WatchTrace`), for the phone to keep in the log it
+    /// uploads (category `watchapp`). Counts and names only, never a message's words. A phone on
+    /// an older build does not know it and drops it.
+    case log([String])
 
     // The phone answers.
     case snapshot(WatchSnapshot)
-    case voiceNoteResult(id: String, outcome: WatchSendOutcome)
+    /// `session` is the chat the note went to when the Watch named none (the phone's newest);
+    /// nil when the Watch named it, or from a phone on an older build.
+    case voiceNoteResult(id: String, outcome: WatchSendOutcome, session: WatchSession? = nil)
     case answerResult(requestID: String, choiceID: String, outcome: WatchAnswerOutcome)
     case callState(WatchCallState)
     /// Whether the phone handed the Watch's readiness word to the bridge.
@@ -34,7 +40,7 @@ enum WatchMessage: Equatable, Sendable {
 extension WatchMessage: Codable {
     private enum CodingKeys: String, CodingKey {
         case type, watchToken, note = "voiceNote", requestID, choiceID, call, snapshot, noteID
-        case outcome, answerOutcome, callState, state, day, sent, session, chat
+        case outcome, answerOutcome, callState, state, day, sent, session, chat, lines
     }
 
     func encode(to encoder: Encoder) throws {
@@ -58,10 +64,14 @@ extension WatchMessage: Codable {
         case .snapshot(let snapshot):
             try container.encode("snapshot", forKey: .type)
             try container.encode(snapshot, forKey: .snapshot)
-        case .voiceNoteResult(let id, let outcome):
+        case .voiceNoteResult(let id, let outcome, let session):
             try container.encode("voiceNoteResult", forKey: .type)
             try container.encode(id, forKey: .noteID)
             try container.encode(outcome, forKey: .outcome)
+            try container.encodeIfPresent(session, forKey: .session)
+        case .log(let lines):
+            try container.encode("log", forKey: .type)
+            try container.encode(lines, forKey: .lines)
         case .answerResult(let requestID, let choiceID, let outcome):
             try container.encode("answerResult", forKey: .type)
             try container.encode(requestID, forKey: .requestID)
@@ -104,7 +114,11 @@ extension WatchMessage: Codable {
             self = .snapshot(try container.decode(WatchSnapshot.self, forKey: .snapshot))
         case "voiceNoteResult":
             self = .voiceNoteResult(id: try container.decode(String.self, forKey: .noteID),
-                                     outcome: try container.decode(WatchSendOutcome.self, forKey: .outcome))
+                                     outcome: try container.decode(WatchSendOutcome.self, forKey: .outcome),
+                                     // Tolerant: a phone on an older build names no chat.
+                                     session: try? container.decodeIfPresent(WatchSession.self, forKey: .session))
+        case "log":
+            self = .log((try? container.decodeIfPresent([String].self, forKey: .lines)) ?? [])
         case "answerResult":
             self = .answerResult(requestID: try container.decode(String.self, forKey: .requestID),
                                  choiceID: try container.decode(String.self, forKey: .choiceID),
@@ -346,12 +360,16 @@ enum WatchSendOutcome: Codable, Equatable, Sendable {
 struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let transcript: String
-    let session: WatchSession
+    /// The chat it goes to. Nil when the Watch had no chat marked (no snapshot yet, or JARVIS
+    /// had none): the phone then sends it to its most recently used chat
+    /// (`PhoneWatchLink.destination`). A phone on an older build cannot read a note without one
+    /// and answers nothing, which the Watch shows as not sent.
+    let session: WatchSession?
     let createdAt: Date
     /// False for a quick reply, which reaches the chat as plain text and not as a voice note.
     let isSpoken: Bool
 
-    init(id: String = UUID().uuidString, transcript: String, session: WatchSession, createdAt: Date = Date(),
+    init(id: String = UUID().uuidString, transcript: String, session: WatchSession?, createdAt: Date = Date(),
          isSpoken: Bool = true) {
         self.id = id
         self.transcript = transcript
@@ -366,7 +384,7 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         transcript = try c.decode(String.self, forKey: .transcript)
-        session = try c.decode(WatchSession.self, forKey: .session)
+        session = try c.decodeIfPresent(WatchSession.self, forKey: .session)
         createdAt = try c.decodeEpoch(forKey: .createdAt) ?? Date()
         isSpoken = try c.decodeIfPresent(Bool.self, forKey: .isSpoken) ?? true
     }
@@ -375,7 +393,7 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(transcript, forKey: .transcript)
-        try c.encode(session, forKey: .session)
+        try c.encodeIfPresent(session, forKey: .session)
         try c.encodeEpoch(createdAt, forKey: .createdAt)
         try c.encode(isSpoken, forKey: .isSpoken)
     }

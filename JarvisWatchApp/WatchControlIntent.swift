@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import os
 
 /// The places the Action button, Siri and Shortcuts can open.
 enum JarvisWatchTarget: String, AppEnum {
@@ -54,6 +55,9 @@ struct OpenJarvisIntent: OpenIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // The process is in the line: a control whose intent ran in the widget extension, not
+        // the app, says `ext`, and the app never hears of the tap.
+        WatchControlOpener.trace("entry control=\(target.rawValue) perform")
         WatchControlOpener.open(target)
         return .result()
     }
@@ -76,6 +80,25 @@ enum WatchControlOpener {
     }
 
     static func open(_ target: JarvisWatchTarget) {
-        if let opener { opener(target) } else { held = target }
+        if let opener { opener(target) } else {
+            held = target
+            trace("entry \(target.rawValue) held until the app is up")
+        }
+    }
+
+    /// Sends the trace's lines to the phone; the app sets it at launch. Nil in the widget
+    /// extension, whose lines wait in the App Group for the app's next run.
+    static var flusher: (() -> Void)?
+
+    private static let logger = Logger(subsystem: "com.enriquecodes.jarvis.watchkitapp", category: "watchapp")
+
+    /// One line of the Watch's trace, in a few words, never a message's text: to the unified log
+    /// (a simulator's `log show`, a sysdiagnose) and on its way to the phone's uploaded log.
+    static func trace(_ line: String) {
+        let process = (Bundle.main.bundleIdentifier ?? "").hasSuffix(".widgets") ? "ext" : "app"
+        let stamped = WatchTraceInbox.stamped(line, at: Date(), process: process)
+        logger.notice("\(stamped, privacy: .public)")
+        WatchTraceInbox.append(stamped, to: WatchWidgetStatus.sharedDefaults())
+        flusher?()
     }
 }

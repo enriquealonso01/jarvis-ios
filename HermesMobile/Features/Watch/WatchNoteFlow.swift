@@ -80,12 +80,9 @@ struct WatchNoteFlow: Equatable {
 
     var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// Whether Send can go now. With no chat marked there is nowhere for the note to go, so a
-    /// poll snapshot that arrived while composing does not leave a Send that does nothing.
-    var canSend: Bool { phase == .editing && !trimmed.isEmpty && hasChat }
-
-    /// False while no chat is marked for the note to go to.
-    var hasChat = true
+    /// Whether Send can go now: there are words, and nothing is on its way. A note with no chat
+    /// marked still goes: the phone sends it to its most recently used chat.
+    var canSend: Bool { phase == .editing && !trimmed.isEmpty }
 
     /// Ask JARVIS: the words go as soon as they are spoken, and the answer is read aloud. The
     /// confirm screen then only shows how the send went, or keeps the words it could not send.
@@ -128,9 +125,9 @@ struct WatchNoteFlow: Equatable {
 /// What a tap that asks for the note screen does. The mic button, the Action button and a widget's
 /// tap all come through one rule, so none of them decides from something the owner cannot see:
 /// whether the note screen is the one showing. Pure, so the phone's tests cover the Watch's.
+/// Whether a chat is marked plays no part: with none, the note screen still opens and takes the
+/// words, and the phone sends them to its most recently used chat.
 enum WatchNoteRequest: Equatable, Sendable {
-    /// No chat is marked: a note has nowhere to go.
-    case nowhere
     /// Nothing changes, and nothing is asked for: the microphone is already open, or the note on
     /// screen is with the phone and its answer is what the screen is for.
     case nothing
@@ -144,9 +141,8 @@ enum WatchNoteRequest: Equatable, Sendable {
     /// `screenUp`: the note screen is the one showing, the last of the stack. Asked without it, a
     /// note with the phone whose screen was swiped away could never be asked for again: the mic
     /// button, the Action button and the widget would all do nothing until the app was killed.
-    static func resolve(hasChat: Bool, note: WatchNoteFlow, screenUp: Bool,
+    static func resolve(note: WatchNoteFlow, screenUp: Bool,
                         dictation: inout WatchDictationRequest) -> WatchNoteRequest {
-        guard hasChat else { return .nowhere }
         if note.phase == .sending { return screenUp ? .nothing : .showAgain }
         // A refusal that landed after the screen was taken waits with its words, as a held one does.
         if note.failure != nil, !screenUp { return .showAgain }

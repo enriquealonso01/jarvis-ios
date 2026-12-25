@@ -82,6 +82,18 @@ struct WatchCallState: Codable, Equatable, Sendable {
     /// failed. A push call keeps its id after it ends, so a Watch ringing that id knows the
     /// phone closed it; a state for another id is another call, and no concern of the Watch's.
     var isEnded: Bool { callID == nil || state == "idle" || state.hasPrefix("failed") }
+
+    /// Whether this mirror ends the call the Watch tracks as `trackedID`. A mirror for its id
+    /// ends it when that call is over. A mirror that names no call at all ends it only when the
+    /// Watch had answered or was following it (`isAnswered`) and the phone says idle or failed:
+    /// the phone then has no call the Watch could still be on. That is what a phone that
+    /// restarted says (it no longer remembers the id); read as "another call", it left the
+    /// Watch holding a call that was over, and every tap from outside was dropped for it. A
+    /// ring is not ended by it: a stale idle cannot drop a fresh ring, which rings out by itself.
+    func ends(trackedID: String, isAnswered: Bool) -> Bool {
+        guard let id = callID else { return isAnswered && (state == "idle" || state.hasPrefix("failed")) }
+        return id == trackedID && isEnded
+    }
 }
 
 /// What a re-delivered call push means for a Watch that may already know that call. APNs is
