@@ -23,18 +23,20 @@ enum JarvisWatchTarget: String, Sendable {
 
 // MARK: The controls' actions
 //
-// Build 129's controls all ran one `OpenIntent`, and on the owner's Watch (watchOS 27.0) Control
-// Center answered a tap with "Voice Note failed": the app never came forward and `perform()` ran
-// in neither process. Apple on `openAppWhenRun`, which an `OpenIntent` carries: it "generates an
-// error if the app intent runs in an app extension", and a control's intent belongs to the widget
-// extension. So each control has a plain intent of its own with nothing to resolve, which asks
-// for the app through `supportedModes` alone: the shape the Action button's shortcuts
-// (`WatchShortcuts`) reach the app with on that same Watch. The Watch app and its widget
-// extension both compile this file, as Apple requires of a control that opens its app.
+// Build 129's controls all ran one `OpenIntent` (`OpenJarvisIntent`), built as Apple documents
+// for a control that opens its app: compiled by the app and the widget extension, and its
+// metadata in both said `openAppWhenRun` and foreground, the same as the shortcuts' intents
+// (`ci/watch_smoke.sh` prints it). On the owner's Watch (watchOS 27.0) Control Center still
+// answered a tap with "Voice Note failed": the app never came forward and `perform()` ran in
+// neither process, while the Action button's shortcut intent reached the app and recorded.
+// All that set the control's intent apart from those was the system's open-entity protocol and
+// its `target` parameter. Why watchOS fails that is not known from here.
 //
-// Not proven before a real wrist: a simulator cannot tap a placed control. What ran, and in
-// which process, is in the Watch's trace (`entry control=… perform`, `app:` or `ext:`). Until a
-// wrist has shown which shape watchOS takes, Last reply is built the other way (see it below).
+// So Voice note, Ask JARVIS and What's waiting each have a plain intent with no parameter: the
+// shape of the shortcuts' intents (`WatchShortcuts`) that do reach the app on that Watch. Last
+// reply keeps an `OpenIntent`, cleaner than build 129's, so that one build shows on a real
+// Watch which shape a control may use. A simulator cannot tap a placed control: what ran, and
+// in which process, is in the Watch's trace (`entry control=… perform`, `app:` or `ext:`).
 
 /// Records a note for a new chat.
 @available(watchOS 26.0, *)
