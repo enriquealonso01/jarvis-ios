@@ -59,6 +59,9 @@ enum BotFailure: Error, Equatable, LocalizedError {
     /// by a proxy that drops the ticket header or has no WebSocket support. Permanent;
     /// 408, 429 and 5xx arrive as `.rejected` instead (`init(upgradeStatus:)`).
     case upgradeRefused(Int)
+    /// A prompt refused with 4090 `busy_elsewhere`: another server of this host, which here is
+    /// the web app's, runs a turn on this chat. Nothing of the prompt was kept.
+    case busyElsewhere
     /// `/api/status` reported this release, older than `HermesCompatibility.minimumVersion`,
     /// so sign-in stopped before the password. Permanent.
     case outdated(String)
@@ -86,6 +89,7 @@ enum BotFailure: Error, Equatable, LocalizedError {
         case .signInExpired: return String(localized: "Your Hermes sign-in expired. Sign in again.")
         case .browserSignInFailed: return String(localized: "The browser sign-in didn't finish. Try again.")
         case .upgradeRefused: return String(localized: "Hermes accepted the sign-in, but the live connection was refused. If a proxy or tunnel sits in front of Hermes, turn on WebSocket support and let the Sec-WebSocket-Protocol header through.")
+        case .busyElsewhere: return String(localized: "JARVIS is working on this chat from the web app, so your message was not sent.")
         case .outdated(let version):
             return String(localized: "This Hermes host runs \(version). JARVIS needs Hermes \(HermesCompatibility.minimumVersion) or later. Update Hermes on the host, then try again.")
         default: return String(localized: "Connection lost. The bot may still be working. Reconnect to check its current conversation.")
@@ -176,9 +180,6 @@ enum BotConnectionAdvice {
     /// One file the host serves by `path` under `context`'s Profile and session. `limit` caps a
     /// preview's bytes; nil reads the whole file, as a MEDIA file's export does (#1112).
     func artifactData(path: String, context: BotArtifactContext, limit: Int?) async throws -> Data
-    /// Makes sure the agents of `profile`'s sessions are told what Hermex shows
-    /// (`HermesConnection.keepPlatformNote`). Never throws: a chat opens without the note.
-    func keepPlatformNote(profile: String) async
     /// Removes a Profile on the host over the authenticated HTTP session. Only
     /// a 200 with `ok` counts as deleted; anything else leaves the bot in place.
     func deleteProfile(_ name: String) async throws
@@ -234,8 +235,6 @@ extension BotTransport {
     func artifactData(path: String, context: BotArtifactContext, limit: Int?) async throws -> Data {
         throw BotArtifactFailure.unavailable
     }
-
-    func keepPlatformNote(profile: String) async {}
 
     /// A preview's download: at most 25 MB.
     func artifactData(path: String, context: BotArtifactContext) async throws -> Data {

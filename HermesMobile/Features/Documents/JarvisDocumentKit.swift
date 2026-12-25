@@ -9,8 +9,8 @@ import WebKit
 /// chart, `icons` draws Lucide icons in markup added later, and `json`, `text`, `h` and `format`
 /// help build a page. Everything runs at document start, before the page's own scripts, so a
 /// document uses it without a tag; `<meta name="jarvis-kit" content="off">` drops the stylesheets.
-/// The platform note (`HermesREST.platformNote`) is how JARVIS learns these names: keep the two in
-/// step. Versions and licenses are in THIRD_PARTY_NOTICES.md.
+/// The host's note for app sessions is how JARVIS learns these names (`docs/agents/hermes-server.md`),
+/// so a helper renamed here is renamed there too. Versions and licenses are in THIRD_PARTY_NOTICES.md.
 enum JarvisDocumentKit {
     /// The libraries in the order a page runs them: each one's dependencies first.
     static let libraries = ["tailwindcss-browser.js", "chart.umd.min.js", "basecoat.min.js", "basecoat-chart.min.js", "lucide.min.js"]

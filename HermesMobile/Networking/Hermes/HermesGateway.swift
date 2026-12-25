@@ -387,7 +387,8 @@ import OSLog
                 entry.continuation.resume(throwing: BotSettingFailure.rejected(
                     code, frame["error"]["message"].text ?? BotFailure.rejected(code).localizedDescription))
             case .plain:
-                entry.continuation.resume(throwing: BotFailure.rejected(code))
+                let isElsewhere = code == 4090 && frame["error"]["data"]["reason"].text == "busy_elsewhere"
+                entry.continuation.resume(throwing: isElsewhere ? BotFailure.busyElsewhere : BotFailure.rejected(code))
             }
         }
         else if frame["result"] != .null { entry.continuation.resume(returning: frame["result"]) }

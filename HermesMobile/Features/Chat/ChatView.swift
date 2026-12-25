@@ -405,6 +405,8 @@ struct ChatView: View {
     /// Measured height of the pinned notice stack, which grows with each
     /// notice and with Dynamic Type.
     @State private var pinnedNoticeStackHeight: CGFloat = 0
+    /// Measured height of the host's queue, shown while messages wait in it.
+    @State private var queueStripHeight: CGFloat = 0
     @State private var composerIsFocused = false
     @State private var didHydrateDraft = false
     /// Whether this chat has already asked the server for its skills on the
@@ -496,7 +498,8 @@ struct ChatView: View {
         model.hermesLineageRoot = hermesSession?.lineageRoot
         model.hermesNewChatDidIdentify = onHermesNewChatIdentified
         model.hermesNewChatDidFail = onHermesNewChatFailed
-        model.queueFirstHermesPrompt(hermesSession?.firstPrompt, notice: hermesSession?.openingNotice)
+        model.queueFirstHermesPrompt(hermesSession?.firstPrompt, notice: hermesSession?.openingNotice,
+                                     routeChatID: hermesSession?.routeChatID)
         _viewModel = State(initialValue: model)
         _gitAvailabilityViewModel = State(initialValue: GitWorkspaceAvailabilityViewModel(
             session: session,
@@ -1019,6 +1022,12 @@ struct ChatView: View {
                 guard let chat else { return }
                 viewModel.routedHermesChat = nil
                 if let onReplaceHermesSession { onReplaceHermesSession(chat) } else { pushedHermesSession = chat }
+            }
+            // A "Continue with" button: the specialist's chat opens on top, and this one stays.
+            .onChange(of: viewModel.continuedHermesChat) { _, chat in
+                guard let chat else { return }
+                viewModel.continuedHermesChat = nil
+                pushedHermesSession = chat
             }
             // A lost answer's prompt proved to have run (#508): the host holds it, so the
             // composer empties like an accepted send's. Not the user's edit, so nothing
@@ -1903,6 +1912,34 @@ struct ChatView: View {
         hermesInsetRequest?.requestID ?? viewModel.clarificationPrompt?.id
     }
 
+    private var hostQueueStrip: some View {
+        HermesQueueStrip(items: viewModel.hostQueue) { item in
+            Task { await viewModel.removeFromHostQueue(item) }
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            queueStripHeight = height
+        }
+    }
+
+    private var richReplyAction: RichReplyAction {
+        RichReplyAction(
+            send: { text in
+                Task {
+                    if await viewModel.sendRichReply(text) { onConversationStarted() }
+                }
+            },
+            continueIn: { request in await viewModel.continueInSpecialist(request) }
+        )
+    }
+
+    private var localNoticeUndo: LocalNoticeUndo? {
+        viewModel.routeUndo.map { undo in
+            LocalNoticeUndo(messageID: undo.noticeID) { Task { await viewModel.undoRoute() } }
+        }
+    }
+
     @ViewBuilder
     private var composerAccessoryStack: some View {
         if composerAccessoryVisibleItemCount > 0 {
@@ -1915,6 +1952,11 @@ struct ChatView: View {
                         } action: { height in
                             pinnedNoticeStackHeight = height
                         }
+                        .transition(ChatMotion.bottomOverlayTransition(reduceMotion: reduceMotion))
+                }
+
+                if !viewModel.hostQueue.isEmpty {
+                    hostQueueStrip
                         .transition(ChatMotion.bottomOverlayTransition(reduceMotion: reduceMotion))
                 }
 
@@ -1961,6 +2003,7 @@ struct ChatView: View {
             .animation(ChatMotion.quickState(reduceMotion: reduceMotion), value: composerAccessoryVisibleItemCount)
             .animation(ChatMotion.quickState(reduceMotion: reduceMotion), value: activeRunStatusPresentation)
             .animation(ChatMotion.quickState(reduceMotion: reduceMotion), value: composerLocalNotices)
+            .animation(ChatMotion.quickState(reduceMotion: reduceMotion), value: viewModel.hostQueue)
             .animation(ChatMotion.quickState(reduceMotion: reduceMotion), value: showsApprovalBypassStatus)
             .animation(ChatMotion.quickState(reduceMotion: reduceMotion), value: pinnedPlan == nil)
         }
@@ -2176,11 +2219,8 @@ struct ChatView: View {
                 attachReplyQuote(passage: draft.passage, comment: comment)
             }
         }
-        .environment(\.richReply, RichReplyAction { text in
-            Task {
-                if await viewModel.sendRichReply(text) { onConversationStarted() }
-            }
-        })
+        .environment(\.richReply, richReplyAction)
+        .environment(\.localNoticeUndo, localNoticeUndo)
         .task(id: transcriptSkillReferenceCount) {
             await loadSkillSuggestionsForTranscriptChipsIfNeeded()
         }
@@ -2337,6 +2377,9 @@ struct ChatView: View {
         if pinnedPlan != nil {
             height += planStripHeight
         }
+        if !viewModel.hostQueue.isEmpty {
+            height += queueStripHeight
+        }
         if viewModel.hermesNeedsSignIn {
             height += updateSignInPillHeight
         }
@@ -2351,6 +2394,9 @@ struct ChatView: View {
     private var composerAccessoryVisibleItemCount: Int {
         var count = 0
         if !composerLocalNotices.isEmpty {
+            count += 1
+        }
+        if !viewModel.hostQueue.isEmpty {
             count += 1
         }
         if activeRunStatusPresentation != nil {

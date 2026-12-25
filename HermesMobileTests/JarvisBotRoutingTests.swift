@@ -49,6 +49,23 @@ final class JarvisBotRoutingTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(JarvisBotRoute.self, from: Data(general.utf8)).title, nil)
     }
 
+    // MARK: Continue with a specialist
+
+    /// The button's id names the specialist and its block carries the brief, which only the
+    /// specialist reads: a surface without buttons shows the label. Other buttons are no offer.
+    func testOnlyAContinueButtonHandsOver() throws {
+        let block = try JSONDecoder().decode(RichBlock.self, from: Data(#"""
+        {"id": "b1", "type": "buttonGroup", "fallbackText": "Fix the widget",
+         "props": {"buttons": [{"id": "continue-in:ios", "label": "Continue with iOS Builder", "kind": "submit"}]}}
+        """#.utf8))
+        guard case .buttonGroup(let buttons) = block.content else { return XCTFail("Expected buttons") }
+        XCTAssertEqual(RichContinuation.request(buttons[0], brief: block.fallbackText),
+                       .init(role: "ios", label: "Continue with iOS Builder", brief: "Fix the widget"))
+        XCTAssertEqual(block.plainText, "Continue with iOS Builder")
+        XCTAssertNil(RichContinuation.request(RichBlockAction(id: "ship", label: "Ship it", kind: .submit), brief: "x"))
+        XCTAssertNil(RichContinuation.request(RichBlockAction(id: "continue-in:", label: "Continue", kind: .submit), brief: "x"))
+    }
+
     // MARK: Bot looks on a merged Sessions list
 
     func testAProfileRowWithABotLookGivesTheRowItsTitleAndFace() throws {

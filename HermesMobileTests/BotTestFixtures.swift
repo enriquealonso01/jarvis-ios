@@ -14,6 +14,8 @@ final class BotSocketHost: @unchecked Sendable {
         var error: Int?
         /// The error's message.
         var message = "refused"
+        /// The error's `data.reason`.
+        var reason: String?
         /// Event frames written ahead of the reply.
         var before: [BotJSON] = []
     }
@@ -91,7 +93,9 @@ final class BotSocketHost: @unchecked Sendable {
             socket?.enqueue(Self.message(["method": .string("event"), "params": frame]))
         }
         if let code = reply?.error {
-            return .object(["id": request["id"], "error": .object(["code": .number(Double(code)), "message": .string(reply?.message ?? "refused")])])
+            var error: [String: BotJSON] = ["code": .number(Double(code)), "message": .string(reply?.message ?? "refused")]
+            if let reason = reply?.reason { error["data"] = .object(["reason": .string(reason)]) }
+            return .object(["id": request["id"], "error": .object(error)])
         }
         if let reply { return .object(["id": request["id"], "result": reply.result]) }
         guard method == "session.resume" else {
@@ -244,9 +248,6 @@ actor BotMemoryDrafts: ChatDraftPersisting {
         guard let downloadArtifact else { throw BotArtifactFailure.unavailable }
         return try await downloadArtifact(path, context)
     }
-    /// Each `keepPlatformNote`'s Profile, with how many calls had gone out by then.
-    var platformNotes: [String] = []
-    func keepPlatformNote(profile: String) async { platformNotes.append("\(profile) after \(calls.count) calls") }
     var connectCount = 0
     var onConnect: (() -> Void)?
     func connect() async throws { connectCount += 1; onConnect?() }

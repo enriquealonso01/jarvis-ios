@@ -130,7 +130,6 @@ import Observation
         XCTAssertEqual(wire.calls.map(\.0), ["session.list", "session.resume", "session.events.since", "session.resume"])
         XCTAssertEqual(wire.calls[1].1["session_id"], .string("tip"))
         XCTAssertEqual(wire.calls[1].1["close_on_disconnect"], .bool(false))
-        XCTAssertEqual(wire.platformNotes, ["\(profile) after 0 calls"], "The Profile's note is settled before the lookup (#1278)")
         conversation.suspend()
     }
 

@@ -9,6 +9,9 @@ import SwiftData
     /// assistant row. `prompt` is a queued prompt the host just ran, shown as the turn's
     /// user row; nil when the chat already shows it or the turn has none.
     func hermesTurnDidStart(prompt: String?)
+    /// Message `id`, sent while the host worked, has reached the model (`steer.applied`). `prompt`
+    /// is its text when it waited in the host's queue and its turn just began.
+    func hermesMessageWasRead(id: String, prompt: String?)
     /// `message.complete`'s reply text: kept when deltas already carried it, appended when not.
     func hermesTurnDidComplete(reply: String)
     /// Replaces the transcript with the settled history and the in-flight turn.
@@ -83,6 +86,8 @@ struct HermesSessionChat: Hashable, Identifiable {
     /// chat sends as soon as it attaches, after `openingNotice` ("Opened in iOS Builder").
     var firstPrompt: String? = nil
     var openingNotice: String? = nil
+    /// The id the general chat asked the router with, which Undo names. Nil in any other chat.
+    var routeChatID: String? = nil
 
     /// What the chat lets the user do (#1145): a bot's Bot Chat keeps Bot Chat's rules.
     var policy: HermesChatPolicy { HermesChatPolicy(target: target, botChatRoot: botChatRoot) }
@@ -152,7 +157,10 @@ struct HermesChatTranscript: Equatable {
     private(set) var successfulResponseCompletion: ChatStreamCoordinator.SuccessfulResponseCompletion?
     /// The prompt the host holds for its next turn: one slot, merged as the host merges
     /// text-only prompts. Restored from the snapshot's `queued`; a Stop discards it.
+    /// Nil on a host that keeps the queue itself, whose messages are in `queue`.
     private(set) var queuedPrompt: String?
+    /// The queue of a host that keeps it, and which sent messages the model has.
+    let queue: HermesMessageQueue
     /// Host requests open on this runtime (#1011, #1141): an approval, a question, a credential
     /// prompt, a Desktop task, a connection operation.
     let requests: HermesChatRequests
@@ -288,6 +296,7 @@ struct HermesChatTranscript: Equatable {
         self.liveActivities = liveActivities
         self.writeBotAvatar = writeBotAvatar
         self.isNetworkAvailable = isNetworkAvailable
+        queue = HermesMessageQueue(engine: engine)
         requests = HermesChatRequests(engine: engine)
         sideTasks = HermesChatSideTasks(engine: engine)
         settings = HermesChatSettings(engine: engine, loadsAvatars: policy == .botChat)
@@ -494,7 +503,15 @@ struct HermesChatTranscript: Equatable {
                 awaitingStart = true
             }
         case .followUpQueued, .redirectQueued:
-            queuedPrompt = queuedPrompt.map { "\($0)\n\n\(prompt)" } ?? prompt
+            if let id = reply["message_id"].text, !id.isEmpty {
+                queue.didQueue(id, text: prompt)
+                // Its turn can begin before this reply lands.
+                if queue.isRead(id) { delegate?.hermesMessageWasRead(id: id, prompt: prompt) }
+            } else {
+                queuedPrompt = queuedPrompt.map { "\($0)\n\n\(prompt)" } ?? prompt
+            }
+        case .messageSent(let id):
+            queue.didSend(id, text: prompt)
         case .guidanceQueued, .redirected, .voiceStopped:
             // None of these withdraws a request: a redirect while a tool waits on one only
             // steers, and a stop phrase ends voice mode. The host's `request.cancel` says
@@ -1065,6 +1082,7 @@ struct HermesChatTranscript: Equatable {
             completedFailed = false
             readFailedTurn()
         }
+        queue.refresh()
     }
 
     /// The host's start for the running turn, which can only move it earlier.
@@ -1095,6 +1113,10 @@ struct HermesChatTranscript: Equatable {
             var prompt: String?
             if !isSubmittingSend { prompt = queuedPrompt; queuedPrompt = nil }
             beginTurn(startedAt: hostTurnStartedAt, prompt: prompt)
+        case "steer.applied":
+            guard let id = payload["message_id"].text, !id.isEmpty else { return }
+            let text = queue.didRead(id)
+            delegate?.hermesMessageWasRead(id: id, prompt: payload["kind"].text == "queued" ? text : nil)
         case "message.delta":
             if let seq = frame["seq"].integer, deltasInRebuild.remove(seq) != nil { return }
             guard let text = payload["text"].text, !text.isEmpty else { return }
@@ -1258,7 +1280,9 @@ struct HermesChatTranscript: Equatable {
         let running = snapshot["running"].flag ?? snapshot["info"]["running"].flag ?? false
         let startedAt = snapshot["turn_started_at"].number ?? snapshot["inflight"]["started_at"].number
         hostRunning = running
-        queuedPrompt = snapshot["queued"]["user"].text.flatMap { $0.isEmpty ? nil : BotMentions.displayText($0) }
+        let hostKeepsQueue = queue.didReadSnapshot(snapshot["queued"])
+        queuedPrompt = hostKeepsQueue ? nil
+            : snapshot["queued"]["user"].text.flatMap { $0.isEmpty ? nil : BotMentions.displayText($0) }
         requests.didReadSnapshot(snapshot)
         if let model = snapshot["info"]["model"].text, !model.isEmpty { delegate?.hermesApplyModel(model) }
         noteInfo(snapshot["info"])

@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 /// document opens full screen in a web view (`JarvisDocumentView`) with the app's look
 /// (`JarvisDocumentKit`). JARVIS writes them with its own file tools, so the app only reads: the
 /// listing is `/api/files` (names, sizes, modified times) and every file a document loads, the page
-/// itself included, is `/api/fs/download` through `JarvisDocumentSchemeHandler`. The app's
-/// platform note (`HermesREST.platformNote`) tells JARVIS the format.
+/// itself included, is `/api/fs/download` through `JarvisDocumentSchemeHandler`. The
+/// host's note for app sessions tells JARVIS the format.
 enum JarvisDocuments {
     /// The documents' folder, relative to `JarvisFiles.folder`.
     static let folder = "documents"

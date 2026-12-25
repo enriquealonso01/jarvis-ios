@@ -40,7 +40,11 @@ enum BotPromptMode: CaseIterable, Hashable, SendChoice {
 
     func outcome(_ reply: BotJSON) -> BotPromptOutcome {
         switch (self, reply["status"].text) {
-        case (.steer, "queued"): return .guidanceQueued
+        case (.steer, "queued"):
+            // A host that decides what the message does says so: it may have queued it.
+            if reply["action"].text == "queue" { return .followUpQueued }
+            guard let id = reply["message_id"].text, !id.isEmpty else { return .guidanceQueued }
+            return .messageSent(id: id)
         case (.redirect, "redirected"): return .redirected
         case (.redirect, "queued"): return .redirectQueued
         case (.send, "queued"), (.queue, "queued"): return .followUpQueued
@@ -55,6 +59,7 @@ enum BotPromptMode: CaseIterable, Hashable, SendChoice {
     }
 
     func definitelyRejected(_ error: Error) -> Bool {
+        if case BotFailure.busyElsewhere = error { return true }
         guard case BotFailure.rejected(let code) = error else { return false }
         if [401, 403, 4001, 4090, -32601, -32602].contains(code) { return true }
         return (self == .steer || self == .redirect) && [4002, 4010].contains(code)
@@ -65,5 +70,7 @@ enum BotPromptMode: CaseIterable, Hashable, SendChoice {
 /// the app does; the rest confirm admission and clear the draft. Nothing here is
 /// shown: the transcript's own activity is the receipt.
 enum BotPromptOutcome: Equatable {
+    /// Handed to the running turn as message `id`; `steer.applied` names it once the model has it.
+    case messageSent(id: String)
     case guidanceQueued, redirected, redirectQueued, followUpQueued, started, voiceStopped, rejected, unknown
 }

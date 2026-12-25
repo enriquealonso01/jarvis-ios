@@ -486,6 +486,138 @@ import SwiftUI
         XCTAssertEqual(chat.writes("session.interrupt"), [])
     }
 
+    /// A host that names the message (`message_id`) says when the model has it: the row reads
+    /// Sent until its `steer.applied`, and what JARVIS says after that goes below it.
+    func testAMessageSentDuringATurnIsSentThenRead() async {
+        let chat = await openChat()
+        chat.receive(event(1, "message.start"))
+        chat.receive(event(2, "message.delta", ["text": .string("Reading every file")]))
+        chat.host.next("session.steer", .init(result: sentReply("m1")))
+        let accepted = await chat.model.submitStreamingMessage("Only the README", behavior: .steer)
+        XCTAssertEqual(accepted, .executed(message: nil))
+        XCTAssertEqual(chat.model.messages.last?.delivery, .sent)
+        XCTAssertNil(chat.model.steeringConfirmationNotice, "the row says it")
+
+        chat.receive(event(3, "steer.applied", applied("another", "redirect")))
+        XCTAssertEqual(chat.model.messages.last?.delivery, .sent, "another message's receipt")
+        chat.receive(event(4, "steer.applied", applied("m1", "redirect")))
+        XCTAssertEqual(chat.model.messages.last?.delivery, .read)
+        chat.receive(event(5, "message.delta", ["text": .string("README says hi.")]))
+        chat.model.flushPendingStreamingContent()
+        XCTAssertEqual(chat.model.messages.map(\.content), ["Reading every file", "Only the README", "README says hi."])
+    }
+
+    /// The model can have the message before the reply to the send lands.
+    func testAMessageReadBeforeItsReplyShowsAsRead() async {
+        let chat = await openChat()
+        chat.receive(event(1, "message.start"))
+        chat.host.next("session.steer", .init(result: sentReply("m1"),
+                                              before: [event(2, "steer.applied", applied("m1", "steer"))]))
+        _ = await chat.model.submitStreamingMessage("Use tabs", behavior: .steer)
+        XCTAssertEqual(chat.model.messages.last?.content, "Use tabs")
+        XCTAssertEqual(chat.model.messages.last?.delivery, .read)
+    }
+
+    /// A host that keeps the queue lists it: each message waits by itself, a Stop leaves it, and
+    /// the turn that takes one shows that one.
+    func testTheHostsQueueShowsEachMessageUntilItsTurn() async {
+        let chat = await openChat()
+        chat.receive(event(1, "message.start"))
+        chat.host.next("prompt.submit", .init(result: queuedReply("m1")))
+        chat.host.always("session.queue", .init(result: queueList([("m1", "Then the tests")])))
+        _ = await chat.model.submitStreamingMessage("Then the tests", behavior: .queue)
+        chat.host.always("session.queue", .init(result: queueList([("m1", "Then the tests"), ("web", "And the docs")])))
+        chat.host.next("prompt.submit", .init(result: queuedReply("m2")))
+        _ = await chat.model.submitStreamingMessage("And the changelog", behavior: .queue)
+        await waitUntil("the host's list, the web app's message included") {
+            chat.model.hostQueue.map(\.id) == ["m1", "web"]
+        }
+        XCTAssertNil(chat.model.queuedMessagesReceipt, "the list replaces the one line")
+        XCTAssertFalse(chat.model.stopNeedsConfirmation, "a Stop loses nothing")
+
+        chat.receive(event(2, "message.complete", ["status": .string("interrupted")]))
+        chat.receive(event(3, "session.info", ["running": .bool(false)]))
+        XCTAssertEqual(chat.model.hostQueue.map(\.id), ["m1", "web"], "a Stop keeps them")
+
+        chat.receive(event(4, "message.start"))
+        chat.receive(event(5, "steer.applied", applied("web", "queued")))
+        XCTAssertEqual(chat.model.messages.map(\.content), ["And the docs"], "the message whose turn this is")
+        XCTAssertEqual(chat.model.hostQueue.map(\.id), ["m1"])
+    }
+
+    /// A steer the host queues instead waits in the queue; it is not shown as sent.
+    func testASteerTheHostQueuedWaitsInTheQueue() async {
+        let chat = await openChat()
+        chat.receive(event(1, "message.start"))
+        chat.host.always("session.queue", .init(result: queueList([("m1", "Use tabs")])))
+        chat.host.next("session.steer", .init(result: .object([
+            "status": .string("queued"), "action": .string("queue"), "message_id": .string("m1")
+        ])))
+        _ = await chat.model.submitStreamingMessage("Use tabs", behavior: .steer)
+        XCTAssertEqual(chat.model.messages, [])
+        XCTAssertEqual(chat.model.hostQueue.map(\.text), ["Use tabs"])
+    }
+
+    func testRemovingAQueuedMessageNamesItAndTakesTheHostsList() async throws {
+        let chat = await openChat(snapshot: resume(running: true).replacing("queued", with: .object([
+            "user": .string("One"), "items": queueList([("m1", "One"), ("m2", "Two")])["items"]
+        ])))
+        XCTAssertEqual(chat.model.hostQueue.map(\.text), ["One", "Two"], "an open reads the queue")
+        chat.host.always("session.queue", .init(result: queueList([("m2", "Two")])))
+        await chat.model.removeFromHostQueue(try XCTUnwrap(chat.model.hostQueue.first))
+        XCTAssertEqual(chat.writes("session.queue").last?["remove"], .string("m1"))
+        XCTAssertEqual(chat.model.hostQueue.map(\.id), ["m2"])
+
+        chat.host.always("session.queue", .init(error: 5000))
+        await chat.model.removeFromHostQueue(try XCTUnwrap(chat.model.hostQueue.first))
+        XCTAssertEqual(chat.model.hostQueue.map(\.id), ["m2"], "still there")
+        XCTAssertNotNil(chat.model.sendErrorMessage)
+    }
+
+    /// A host without `session.queue` answers once and is not asked again.
+    func testAnOlderHostIsAskedForItsQueueOnce() async {
+        let chat = await openChat()
+        for _ in 0..<2 { try? await chat.turn.queue.remove("m1") }
+        XCTAssertEqual(chat.writes("session.queue").count, 1)
+        XCTAssertEqual(chat.model.hostQueue, [])
+    }
+
+    /// 4090 `busy_elsewhere`: the web app runs a turn on this chat. The message was not taken, so
+    /// it stays in the composer and nothing is queued or resent; any other 4090 reads as before.
+    func testAChatBusyInTheWebAppKeepsTheMessageAndSaysWhy() async {
+        let chat = await openChat()
+        chat.host.next("prompt.submit", .init(error: 4090, reason: "busy_elsewhere"))
+        let sent = await chat.model.sendMessage("Deploy it")
+        XCTAssertFalse(sent)
+        XCTAssertEqual(chat.model.sendErrorMessage, BotFailure.busyElsewhere.localizedDescription)
+        XCTAssertFalse(chat.model.isHermesSubmissionUncertain, "refused, not lost")
+        XCTAssertEqual(chat.model.messages, [])
+
+        chat.host.next("prompt.submit", .init(error: 4090))
+        _ = await chat.model.sendMessage("Deploy it")
+        XCTAssertEqual(chat.model.sendErrorMessage, "Hermes did not accept this message. Your draft is still here.")
+        XCTAssertEqual(chat.writes("prompt.submit").count, 2)
+    }
+
+    private func sentReply(_ id: String) -> BotJSON {
+        .object(["status": .string("queued"), "action": .string("redirect"), "message_id": .string(id)])
+    }
+
+    private func queuedReply(_ id: String) -> BotJSON {
+        .object(["status": .string("queued"), "message_id": .string(id)])
+    }
+
+    private func queueList(_ rows: [(String, String)]) -> BotJSON {
+        .object(["kept": .bool(true), "items": .array(rows.map { id, text in
+            .object(["id": .string(id), "text": .string(text), "attachments": .number(0)])
+        })])
+    }
+
+    private func applied(_ id: String, _ kind: String) -> [String: BotJSON] {
+        ["message_id": .string(id), "kind": .string(kind), "text_chars": .number(4),
+         "applied_at": .number(1_790_000_001), "stored_session_id": .string("tip")]
+    }
+
     /// Stop & send is `session.redirect`: the new prompt takes a row, and the reply after it a new one.
     func testStopAndSendRedirectsTheTurn() async {
         let chat = await openChat()

@@ -3,12 +3,8 @@
 The JARVIS iPhone app (v3) renders `jarvis-rich` blocks (requirement 5). Two pieces make
 JARVIS emit them:
 
-1. **Platform note (already shipped in the app, no deploy).** Hermex keeps a per-Profile
-   `platform_hints.hermex.append` note that Hermes appends to the system prompt of app sessions
-   only (source `hermex`). The v3 app's note (`HermesREST.platformNote`) now names the app as
-   JARVIS and describes the block format. The app writes it with `PUT /api/config` (deep merge,
-   that one key) the first time it signs in after an update, per Profile. Nothing else in the
-   config changes, and other surfaces never see it.
+1. **The host's note for app sessions** (source `hermex`), which describes the block format. The
+   box builds it; the app no longer writes one (`docs/agents/hermes-server.md`).
 
 2. **This skill (needs deploy).** `jarvis-rich-responses/SKILL.md` is the fuller reference with
    the table of props and the rules (real data only, https only, app sessions only).

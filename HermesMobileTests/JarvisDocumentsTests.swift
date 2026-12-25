@@ -46,15 +46,6 @@ final class JarvisDocumentsTests: XCTestCase {
         XCTAssertNil(try JarvisDocuments.version(named: "Gone.html", listing: listing))
     }
 
-    func testThePlatformNoteNamesOnlyHelpersTheKitHas() throws {
-        XCTAssertTrue(HermesREST.platformNote.contains(JarvisFiles.folder + "/" + JarvisDocuments.folder + "/"))
-        let named = Set(HermesREST.platformNote.matches(of: #/Jarvis\.(\w+)/#).map { String($0.output.1) })
-        XCTAssertFalse(named.isEmpty)
-        for helper in named {
-            XCTAssertTrue(JarvisDocumentKit.script.contains("\(helper): \(helper)"), "window.Jarvis has no \(helper)")
-        }
-    }
-
     func testEveryDocumentGetsTheBundledLibraries() throws {
         for name in JarvisDocumentKit.libraries + [JarvisDocumentKit.stylesheet] {
             XCTAssertNotNil(JarvisDocumentKit.file(name), "\(name) is missing from the app's DocumentKit folder")

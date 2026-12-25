@@ -4,9 +4,8 @@ Requirement 8: Enrique describes a widget in a chat, JARVIS designs it, and it a
 home screen. The app does the rendering; JARVIS only has to reply with a spec and, for live
 numbers, keep a small JSON file current.
 
-1. **Platform note (already shipped in the app, no deploy).** The app's
-   `platform_hints.hermex.append` note (`HermesREST.platformNote`) now describes the
-   ```` ```jarvis-widget ```` block and the data-file convention. App sessions only.
+1. **The host's note for app sessions** describes the ```` ```jarvis-widget ```` block and the
+   data-file convention. The box builds it; the app no longer writes one.
 
 2. **This skill (needs deploy).** `jarvis-widgets/SKILL.md` is the fuller reference: the spec
    fields, the three styles, the data file, and how to keep it fresh with a cron job.

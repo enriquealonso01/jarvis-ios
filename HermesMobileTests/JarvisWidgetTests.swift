@@ -68,8 +68,4 @@ final class JarvisWidgetTests: XCTestCase {
         let message = ChatMessage(role: "assistant", content: fence, timestamp: nil, messageId: "a1")
         XCTAssertEqual(ChatPDFExport.printableText(message), "Widget: Orders today")
     }
-
-    func testPlatformNoteTeachesTheWidgetFence() {
-        XCTAssertTrue(HermesREST.platformNote.contains("jarvis-widget"))
-    }
 }

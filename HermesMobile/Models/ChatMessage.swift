@@ -130,6 +130,31 @@ struct ChatMessage: Decodable, Equatable, Identifiable {
     private static let steerMarkerOpen = "[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool output and not a new delivery when replayed from conversation history]"
     private static let steerMarkerClose = "[/OUT-OF-BAND USER MESSAGE]"
 
+    /// How far a message sent while JARVIS worked has come, on a host that says (`steer.applied`).
+    enum Delivery: String { case sent, read }
+
+    private static let deliveryKey = "delivery"
+    private static let hostMessageIDKey = "host_message_id"
+
+    /// The echo of a message the host handed to the running turn as `hostID`.
+    static func sentDuringTurn(_ text: String, hostID: String, delivery: Delivery,
+                               messageId: String, timestamp: Double?) -> ChatMessage {
+        ChatMessage(role: "user", content: text, timestamp: timestamp, messageId: messageId,
+                    displayKind: steerDisplayKind,
+                    displayMetadata: [hostMessageIDKey: .string(hostID), deliveryKey: .string(delivery.rawValue)])
+    }
+
+    /// Nil for every row but such an echo.
+    var delivery: Delivery? {
+        guard case .string(let value)? = displayMetadata?[Self.deliveryKey] else { return nil }
+        return Delivery(rawValue: value)
+    }
+
+    var hostMessageID: String? {
+        guard case .string(let value)? = displayMetadata?[Self.hostMessageIDKey] else { return nil }
+        return value
+    }
+
     /// True for a steering hint: either the server flagged it with
     /// `display_kind: "steer"`, or the content is exactly the out-of-band
     /// marker block (older rows, or rows that lost the flag).

@@ -670,6 +670,15 @@ rules. A lost or unrecognized acknowledgment schedules recovery; it never causes
 an automatic prompt retry. Identical text in recovered history cannot reliably
 attribute a submission, so it never silently consumes the restored draft.
 
+On a host that decides itself what a message sent during a turn does, the replies also carry
+`message_id` (and `action`), and the event `steer.applied {message_id, kind}` follows once the
+model has the text: the row reads Sent, then Read by JARVIS (`ChatMessage.delivery`). Such a host
+keeps the queue over a restart and a Stop: `HermesMessageQueue` shows it above the composer from
+the snapshot's `queued.items` and `session.queue {session_id, remove?}`, read again when a message
+is queued and when a turn ends. An older host sends none of these, and everything below stands.
+`prompt.submit` answers 4090 with `data.reason: busy_elsewhere` while the web app runs a turn on
+the chat (`BotFailure.busyElsewhere`): the message was not taken and stays in the composer.
+
 `BotPromptMode` validates the acknowledgment for each operation. `session.steer`
 accepts `status: queued` as guidance queued, not read; `session.redirect` accepts
 `redirected`, or `queued` during initialization. Both return `rejected` without
@@ -2457,8 +2466,9 @@ so its first message asks (`JarvisBotRouting`, `Features/Hermes/`):
 
 - `ChatViewModel.sendMessage` on a Hermes chat that opened as `.new`, has not started, shows
   no rows and stages no files, and whose Profile is `default`, first asks
-  `POST /bridge/route {text, profile}` through `JarvisBotRouter` (the push bridge, with the
-  native Bearer `JarvisVoiceAuth` mints). It waits at most six seconds; the composer shows
+  `POST /bridge/route {text, profile, chat_id, attachments}` through `JarvisBotRouter` (the push
+  bridge, with the native Bearer `JarvisVoiceAuth` mints). `chat_id` is an id the app makes for the
+  new chat, which the box keeps one decision for. It waits at most 4.5 seconds; the composer shows
   the send as starting meanwhile.
 - A voice note that opens the chat is a first message too: `drainVoiceNoteOutbox` asks the same
   way once the note is transcribed, with the words alone (no 🎤 marker), when the note's own
@@ -2472,6 +2482,15 @@ so its first message asks (`JarvisBotRouting`, `Features/Hermes/`):
 - The routed chat sends `firstPrompt` on its first successful attach
   (`sendPendingFirstHermesPrompt`), after appending the notice as a local notice row. A failed
   attach keeps the prompt for the next attach and shows the usual reconnect message.
+- The "Opened in" row offers Undo until anything more is sent in the chat (`undoRoute`): it tells
+  the box (`POST /bridge/route/undo {chat_id}`), stops the Bot's turn, and a new general chat takes
+  the chat's place and sends the same message, which is not routed. It works whatever the box says.
+- General JARVIS offers a Bot with a `jarvis-rich` button whose id is `continue-in:<profile>` and
+  whose block's `fallbackText` is the hand-over brief (`RichContinuation`). A tap asks
+  `POST /bridge/continue {chat_id, to_role, brief}`, with this chat's stored key, and opens the
+  `profile` it answers on top of this chat, with its `seed_message` as the first message; this chat
+  keeps a "Continued in" row. 404, 422 and 503 (an older bridge, no such specialist, switched off)
+  send the button's label as the next message, like any other button.
 - Anything else (no reply, `general`, low confidence, the box slow or down, a chat opened in a
   Bot or in a picked Profile) sends the message where it was typed. Routing never touches a
   chat that has started.

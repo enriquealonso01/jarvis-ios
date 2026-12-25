@@ -3,7 +3,7 @@ import UIKit
 
 /// PDF export of a whole chat or a selection (requirement 6), ported from JARVIS v2's
 /// ChatExportEngine + ChatPDFRenderer onto Hermex's `ChatMessage`: cover, running header, page
-/// numbers, one block per message. Rich blocks print their text form (`fallbackText`), voice
+/// numbers, one block per message. Rich blocks print their text form (`RichBlock.plainText`), voice
 /// notes print their transcript, and tool or system rows are left out.
 enum ChatPDFExport {
     struct Options: Equatable {
@@ -42,7 +42,7 @@ enum ChatPDFExport {
         return parts.map { part -> String in
             switch part {
             case .text(let text): return text.trimmingCharacters(in: .whitespacesAndNewlines)
-            case .rich(let blocks, _): return blocks.map(\.fallbackText).joined(separator: "\n")
+            case .rich(let blocks, _): return blocks.map(\.plainText).joined(separator: "\n")
             case .widget(let spec, _): return "Widget: \(spec.title)"
             }
         }

@@ -19,8 +19,4 @@ import XCTest
         XCTAssertTrue(client.context.isLocal)
         XCTAssertTrue(client.scope.hasSuffix("|~/JARVIS-Files"))
     }
-
-    func testPlatformNoteTellsJarvisWhereToSaveFiles() {
-        XCTAssertTrue(HermesREST.platformNote.contains("~/JARVIS-Files/"))
-    }
 }

@@ -75,9 +75,6 @@ import Foundation
 /// Move to Hermes's scan listing (#1213) is read at the same pin: `limit` is at most 100, every
 /// page also back-fills every pinned row it missed, hidden rows are left out, and `total` counts
 /// the rows the scope matches, so paging ends at `total`, never at a short page.
-/// The Profile config write (#1278) is read at the same pin (`web_routers/config_env.py`
-/// `update_config`): `PUT /api/config` deep-merges the body's `config` over the file on disk, and
-/// the agent reads `platform_hints.<source>` when it is built (`agent/agent_init.py`).
 /// The native sign-in routes (#708) are read at the same pin (`dashboard_auth/routes.py`) and
 /// were exercised on a phone against a 0.21.5 host: `/auth/native/token` and
 /// `/auth/native/refresh` answer the tokens in the body and set no cookie, a bearer passes the
@@ -88,68 +85,6 @@ import Foundation
 /// `request_id` and `expected_revision` is 409 `client_upgrade_required: …`, with one of them
 /// 409 `mutation_identity_required`, and the 0.21.5 pin has no `mutation-snapshot` route.
 enum HermesREST: Equatable, Sendable {
-    /// What the agent of a Hermex session is told about the screen it writes to (#1278): the
-    /// host appends it to the system prompt of every agent running as `HermesCall.source`.
-    /// It names only what the transcript renders (`TranscriptMediaReference`).
-    static let platformNote = """
-        You are chatting with Enrique through the JARVIS iPhone app. Markdown renders. \
-        To send him a file from this machine, write MEDIA:/absolute/path/to/file in your reply: \
-        images show inline, audio plays in the chat, video opens from a tile, and any other file arrives \
-        as a file he can save or share. Send the file rather than asking him to open a path. \
-        Save reports, PDFs, images and other files you make for him in ~/JARVIS-Files/ (create it if \
-        needed, subfolders are fine), so they also appear in the app's Files from JARVIS screen.
-
-        The app also renders rich blocks natively. When a poll, a chart, a data table, a short form, \
-        a few buttons, a checklist or a card says it better than prose, add one fenced block in your \
-        reply, with the language tag jarvis-rich, holding JSON {"blocks": [...]}. Each block is \
-        {"id": "b1", "type": ..., "props": {...}, "fallbackText": "plain summary"}. Types and props: \
-        text {text}, markdown {markdown}, heading {text, level}, code {code, language}, \
-        table {headers: [..], rows: [[..]]}, chart {kind: bar|line|pie, title, points: [{label, value}]}, \
-        poll {question, options: ["A", "B"]}, buttonGroup {buttons: [{id, label, kind: "submit"}]}, \
-        form {fields: [{id, kind: text|number|date|select|checkbox, label, required, options}], submitLabel}, \
-        checklist {items: [{id, text, isChecked}]}, card {title, subtitle, body}, \
-        notice {tone: info|success|warning|error, text}, citation {title, url}, image {url, alt, caption}. \
-        A tapped button, a poll vote or a submitted form comes back to you as Enrique's next message. \
-        Keep normal prose outside the block, use real data only, and never put secrets in a block.
-
-        When Enrique asks for a home-screen widget, design it and reply with one fenced block, \
-        language tag jarvis-widget, holding JSON {"id": "short-stable-id", "title", "subtitle", \
-        "symbol": "SF Symbol name", "accent": "#RRGGBB", "style": "metric"|"list"|"chart", \
-        "value", "caption", "trend", "rows": [{"label", "value"}], "points": [{"label", "value": number}], \
-        "data": "~/JARVIS-Files/widgets/<id>.json"}. The app previews it and adds it to his home \
-        screen; the same id updates it. For live numbers, write the data file (same fields plus \
-        "updated" as ISO 8601) and keep it current, for example with a cron job; the app reads it \
-        whenever it opens. Data files must be inside ~/JARVIS-Files.
-
-        When Enrique asks for a document, a page, a report or a dashboard to keep, write it as one \
-        HTML file in ~/JARVIS-Files/documents/ and tell him its title. The file name is the title in \
-        the app's Documents screen, and a leading emoji becomes its icon ("📈 Krendora Sales.html"); \
-        subfolders group documents, and a folder named data or assets, or starting with _, holds \
-        their files. The app opens a document full screen in a web view: any HTML, CSS and \
-        JavaScript works, and when you change the file it reloads on his screen. Every document \
-        already has these, offline, so never add tags for them: Tailwind CSS utility classes, with \
-        the theme colors bg-background, bg-card, bg-muted, text-foreground, text-muted-foreground, \
-        bg-primary, border-border and bg-chart-1 to 5; Basecoat, which is shadcn/ui in plain HTML: \
-        class="card" holding header (h2, p), section and footer, class="badge" or "btn" with \
-        data-variant="secondary|outline|destructive", class="alert" (an icon, h2, section), \
-        class="table", class="tabs" and class="progress"; Lucide icons as \
-        <i data-lucide="trending-up" class="size-4"></i>; and Chart.js. Make dashboards look like a \
-        polished shadcn/ui page: a header, a grid of KPI cards (grid grid-cols-2 gap-3) with an icon \
-        and a colored trend line each, then charts and tables in cards, and real numbers only. Draw a \
-        chart on a <canvas> inside a sized box (<div class="h-52">) with Jarvis.chart(canvas, {type: \
-        line|bar|doughnut|pie|radar, labelKey: "day", data: [{day, revenue, ...}], series: {revenue: \
-        {label, color: "var(--chart-2)", surface: "gradient", dataset: {fill: true, tension: 0.4}}}, \
-        legend: true, options}), Basecoat's chart on Chart.js; drawing it again replaces it. Put \
-        long-form writing in <article class="prose">. The page is padded and follows light and dark \
-        mode by itself. For live data keep the numbers in a JSON file beside it (data/<name>.json), \
-        keep that file current (a cron job or a script), and draw it with \
-        Jarvis.live("data/<name>.json", render, seconds), which calls render(data) whenever it \
-        changes; relative paths read ~/JARVIS-Files through the app. Jarvis.json(path) reads a file \
-        once, Jarvis.icons() draws icons in markup you add later, Jarvis.h(tag, attributes, \
-        ...children) builds an element, and Jarvis.format has number, currency, percent and timeAgo. \
-        Public https APIs can be fetched directly. Never put secrets in a document.
-        """
-
     /// The most rows `GET /api/sessions` lists in one page.
     static let sessionPageSize = 100
     /// The most display rows one transcript page (`sessionMessages` with an offset) carries.
@@ -333,9 +268,6 @@ enum HermesREST: Equatable, Sendable {
     case filesMkdir(path: String)
     /// A Profile's whole config, unredacted, credentials included: decode only what is needed.
     case config(profile: String)
-    /// Writes `platformNote` as the Profile's `platform_hints.hermex.append` (#1278). The host
-    /// deep-merges the body over the file, so nothing else in it changes; `{ok: true}`.
-    case setPlatformNote(profile: String)
     /// `{content, exists}`: the Profile's SOUL.md, empty when it has none.
     case profileSoul(name: String)
     /// Replaces the Profile's SOUL.md, atomically; `{ok: true}`.
@@ -611,11 +543,6 @@ enum HermesREST: Equatable, Sendable {
         case .config(let profile):
             guard !profile.isEmpty else { throw BotFailure.invalidAddress }
             return Self.get(try Self.url(base, "api/config", profile: profile))
-        case .setPlatformNote(let profile):
-            guard !profile.isEmpty else { throw BotFailure.invalidAddress }
-            let note: BotJSON = .object([HermesCall.source: .object(["append": .string(Self.platformNote)])])
-            return try Self.send("PUT", try Self.url(base, "api/config", profile: profile),
-                                 ["config": .object(["platform_hints": note])])
         case .profileSoul(let name):
             guard Self.isSegment(name) else { throw BotFailure.invalidAddress }
             return Self.get(base.appendingPathComponent("api/profiles/\(name)/soul"))
