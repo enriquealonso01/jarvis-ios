@@ -15,6 +15,8 @@ import Foundation
 ///   door is wired, as on a cold launch: `WatchControlOpener.open`, what their `perform()` calls.
 /// - `tap=<mic|ask|chat>`: Home's buttons, a moment after launch: the calls those buttons make.
 /// - `say`: a few seconds later, words arrive as the note screen's Speak button gives them.
+/// - `nodictate`: the automatic dictation is not presented, so a screenshot shows the note
+///   screen itself and not the system input over it.
 @MainActor
 enum WatchSmoke {
     static let argument = "-jarvisSmoke"

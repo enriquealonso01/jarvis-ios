@@ -463,6 +463,13 @@ final class WatchModel {
     /// never dropped.
     func noteScreenAppeared() {
         guard dictation.isPending else { return }
+        #if DEBUG
+        // A smoke run that wants to see the note screen itself, not the system input over it.
+        if WatchSmoke.steps.contains("nodictate") {
+            WatchTrace.log("smoke: automatic dictation skipped")
+            return
+        }
+        #endif
         dictate()
     }
 

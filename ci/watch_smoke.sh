@@ -109,6 +109,8 @@ scenario 11-button-ask-chat-say   "chat,tap=ask,say"              4 5 4
 scenario 12-stale-call-then-note  "chat,staleCall,open=note"      6
 scenario 13-on-call-shortcut      "chat,onCall,open=ask"          6
 scenario 14-button-chat           "chat,messages,tap=chat"        6
+scenario 15-note-screen-nochat    "nochat,nodictate,tap=mic"      6
+scenario 16-note-screen-words     "chat,nodictate,tap=mic,say"    4 4
 
 ls -la "$OUT" | tail -60
 exit $FAILED
