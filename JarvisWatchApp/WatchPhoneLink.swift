@@ -11,6 +11,11 @@ protocol PhoneLinkSession: AnyObject {
     func send(_ message: [String: Any], reply: @escaping ([String: Any]) -> Void, failure: @escaping (any Error) -> Void)
     /// `message` when the phone is next in reach, in order (`transferUserInfo`).
     func queue(_ message: [String: Any])
+    /// `file` when the phone is next in reach (`transferFile`): the system holds it, and delivers it
+    /// to an iPhone app that is not running, whatever becomes of this one.
+    func transfer(_ file: URL, metadata: [String: Any])
+    /// How many files the system still holds for the phone.
+    var filesWaiting: Int { get }
 }
 
 extension WCSession: PhoneLinkSession {
@@ -24,6 +29,10 @@ extension WCSession: PhoneLinkSession {
     }
 
     func queue(_ message: [String: Any]) { transferUserInfo(message) }
+
+    func transfer(_ file: URL, metadata: [String: Any]) { transferFile(file, metadata: metadata) }
+
+    var filesWaiting: Int { outstandingFileTransfers.count }
 }
 
 enum WatchLinkError: Error {
@@ -47,6 +56,8 @@ final class WatchPhoneLink: NSObject, WCSessionDelegate {
     var onActivated: (() -> Void)?
     /// A message the phone sent on its own.
     var onMessage: ((WatchMessage) -> Void)?
+    /// The system delivered a clip, or gave up on it: the clip, and the error in a few words.
+    var onClipTransferred: ((WatchClip, String?) -> Void)?
     /// The phone came into reach, or left it. Also called once activation completes.
     var onReachability: ((Bool) -> Void)?
 
@@ -95,6 +106,17 @@ final class WatchPhoneLink: NSObject, WCSessionDelegate {
         return true
     }
 
+    /// Hands a recorded note to the system for the phone. False when nothing could take it: no
+    /// link, or a session that did not activate.
+    func transfer(_ clip: WatchClip, file: URL) -> Bool {
+        guard let session, isActivated else { return false }
+        session.transfer(file, metadata: clip.metadata)
+        return true
+    }
+
+    /// Clips the system still holds for the phone.
+    var clipsWaiting: Int { isActivated ? session?.filesWaiting ?? 0 : 0 }
+
     private func activationCompleted(_ state: WCSessionActivationState) {
         activationSettled = true
         isActivated = state == .activated
@@ -116,6 +138,13 @@ extension WatchPhoneLink {
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         Task { @MainActor in self.onReachability?(self.isReachable) }
+    }
+
+    nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: (any Error)?) {
+        let file = fileTransfer.file
+        let clip = WatchClip(metadata: file.metadata, fileName: file.fileURL.lastPathComponent)
+        let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
+        Task { @MainActor in self.onClipTransferred?(clip, failure) }
     }
 
     /// What the phone sent on its own: its reply to a queued message, or a state it pushes.

@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// The marked chat: its last messages with the newest at the bottom, what JARVIS is doing about
-/// the owner's last one, and the ways to answer: the microphone, or one tap. The model reads the
+/// the owner's last one, and the ways to answer: a recording for this chat, or one tap. The model reads the
 /// chat while this screen is the stack's last, so nothing here asks for anything.
 struct ChatView: View {
     private static let endID = "end"
+    private static let pendingID = "pending"
 
     private var model: WatchModel { WatchModel.shared }
 
@@ -22,20 +23,24 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom)
             .onChange(of: model.chat?.messages.last?.id, initial: true) { show(proxy) }
             .onChange(of: model.pendingMessage) { show(proxy) }
+            // Back from the note screen, which covered this one while the reply was sent.
+            .onAppear { show(proxy) }
         }
         .navigationTitle(Text(verbatim: model.selectedSession?.title ?? "JARVIS"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { model.openNote() } label: { Image(systemName: "mic.fill") }
+                Button { model.tapReply() } label: { Image(systemName: "mic.fill") }
                     .accessibilityLabel(Text("Reply"))
             }
         }
     }
 
-    /// Puts what just came on screen: the top of JARVIS's message, so a long one is read from its
-    /// start, or the end of the chat under the owner's own.
+    /// Puts what just came at the top of the screen: JARVIS's message, so a long one is read from
+    /// its start, or the owner's own, with what JARVIS is doing about it right under it.
     private func show(_ proxy: ScrollViewProxy) {
-        if model.pendingMessage == nil, let last = model.chat?.messages.last, last.role == .jarvis {
+        if model.pendingMessage != nil {
+            proxy.scrollTo(Self.pendingID, anchor: .top)
+        } else if let last = model.chat?.messages.last {
             proxy.scrollTo(last.id, anchor: .top)
         } else {
             proxy.scrollTo(Self.endID, anchor: .bottom)
@@ -52,7 +57,7 @@ struct ChatView: View {
             ProgressView().frame(maxWidth: .infinity)
         }
         if let pending = model.pendingMessage {
-            OwnerBubble(text: pending, at: nil).opacity(0.6)
+            OwnerBubble(text: pending, at: nil).opacity(0.6).id(Self.pendingID)
         }
     }
 
@@ -73,7 +78,7 @@ struct ChatView: View {
 
     private var replies: some View {
         VStack(spacing: 6) {
-            Button { model.openNote() } label: {
+            Button { model.tapReply() } label: {
                 Label("Reply", systemImage: "mic.fill").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

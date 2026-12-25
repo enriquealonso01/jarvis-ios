@@ -47,7 +47,7 @@ struct WatchWidgetStatus: Equatable, Sendable {
     }
 
     /// Where a tap takes the Watch app: the requests when some wait (a widget has one tap), else
-    /// the quick note, which opens on the microphone, when notes wait for the iPhone; else the
+    /// the quick note, which records at once, when notes wait for the iPhone; else the
     /// chat whose last line it shows, or home without one.
     var destination: WatchDeepLink {
         if requests > 0 { return .requests }
@@ -83,9 +83,9 @@ struct WatchWidgetStatus: Equatable, Sendable {
 enum WatchDeepLink: Hashable, Sendable {
     case home
     case requests
-    /// The quick note, which opens on the microphone.
+    /// The quick note, which records at once.
     case note
-    /// Ask JARVIS: the microphone, and the answer read aloud.
+    /// Ask JARVIS: the same recording, and the answer read aloud.
     case ask
     /// The marked chat, at its newest message.
     case chat
@@ -124,7 +124,7 @@ enum WatchDeepLink: Hashable, Sendable {
     /// The place a tap from outside the screens opens (the Smart Stack widget's, the Action
     /// button's), or nil while a JARVIS call holds the wrist, ringing or live.
     /// Nothing opens under a call, and the tap is not kept for after it: kept, it would open
-    /// dictation by itself minutes later, when the call ended and the note screen it wrote showed.
+    /// the microphone by itself minutes later, when the call ended and the note screen showed.
     func opening(onCall: Bool) -> WatchDeepLink? { onCall ? nil : self }
 }
 
@@ -134,16 +134,15 @@ enum WatchDeepLink: Hashable, Sendable {
 enum WatchEntry: Equatable, Sendable {
     case home
     case requests
-    /// The note screen, which takes the words whether or not a chat is marked: with none, the
-    /// phone sends them to its most recently used chat.
+    /// The note screen, recording, whether or not a chat is marked: the note opens a new one.
     case note
-    /// Ask JARVIS: the note screen, and the words go as soon as they are spoken.
+    /// Ask JARVIS: the note screen, whose new chat then opens on the Watch.
     case ask
     case chat
     /// There is no chat to open yet: Home, with a line that says so.
     case noChatToOpen
     /// A JARVIS call holds the wrist: nothing opens under it and the tap is not kept (kept, it
-    /// would open dictation by itself when the call ended); Home says so.
+    /// would open the microphone by itself when the call ended); Home says so.
     case heldByCall
 }
 

@@ -551,4 +551,112 @@ final class PhoneWatchLinkTests: XCTestCase {
         let reply = await link.handle(.log(["12:00:01 app: launch build 126"]))
         XCTAssertNil(reply, "A trace wants no answer")
     }
+
+    // MARK: Recorded notes
+
+    private let audio = Data("clip".utf8)
+
+    /// Fresh defaults and a folder of its own, so no test hears of another's clips.
+    private func clipLink(_ host: BotSocketHost? = nil, watch: WatchOnTheLine? = nil,
+                          openNewChat: @escaping @MainActor (Data) async -> QuickVoiceSender.Delivery = { _ in
+                              XCTFail("No new chat for this one")
+                              return .failed("unreachable")
+                          },
+                          hear: @escaping @MainActor (Data, String) async -> QuickVoiceSender.Heard = { _, _ in
+                              XCTFail("The new chat's own path transcribes")
+                              return .nothing(reason: "unreachable", mayRetry: false)
+                          }) -> (link: PhoneWatchLink, voiceNotes: VoiceNoteLocalStore) {
+        let suite = "PhoneWatchLinkTests.clips.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let voiceNotes = VoiceNoteLocalStore(directory: folder)
+        let link = PhoneWatchLink(link: watch, makeClient: { host.map { host in BotClient(http: self.wired(host) { _ in nil }) } },
+                                  approvals: emptyBox(), calls: idleCalls(), openNewChat: openNewChat, hear: hear,
+                                  voiceNotes: voiceNotes, defaults: defaults)
+        return (link, voiceNotes)
+    }
+
+    private func delivered(_ words: String) -> QuickVoiceSender.Delivery {
+        QuickVoiceSender.Delivery(outcome: .sent(URL(string: "hermes-agent://session?id=key-1")!),
+                                  chat: HermesSessionDestination(server: server, profile: "ios-builder", key: "key-1"),
+                                  transcript: words)
+    }
+
+    func testARecordedNoteThatNamesNoChatOpensANewOneAndTheWatchHearsWhich() async {
+        var heard: [Data] = []
+        let link = clipLink(openNewChat: { heard.append($0); return self.delivered("ship it") }).link
+
+        let reply = await link.takeClip(WatchClip(id: "c-1", isAsk: true), audio: audio)
+        XCTAssertEqual(heard, [audio], "The recording itself, through the phone's own Quick Voice")
+        XCTAssertEqual(reply, .clipResult(WatchClipResult(
+            id: "c-1", outcome: .sent, session: WatchSession(id: "key-1", profile: "ios-builder", title: "ship it", preview: "ship it"),
+            transcript: "ship it", isAsk: true)))
+    }
+
+    func testARecordedReplyGoesIntoTheChatItNamesAndItsBubbleCanPlay() async throws {
+        let host = BotSocketHost()
+        host.always("session.resume", .init(result: .object(["session_id": .string("runtime-tip")])))
+        host.always("prompt.submit", .init(result: .object(["status": .string("queued")])))
+        let (link, voiceNotes) = clipLink(host, hear: { _, profile in
+            XCTAssertEqual(profile, "default", "Heard on its chat's own Profile")
+            return .words("ship it")
+        })
+
+        let reply = await link.takeClip(WatchClip(id: "c-1", session: chat), audio: audio)
+        XCTAssertEqual(reply, .clipResult(WatchClipResult(id: "c-1", outcome: .sent, session: chat, transcript: "ship it")))
+        let resume = try XCTUnwrap(host.requests.first { $0["method"].text == "session.resume" })
+        XCTAssertEqual(resume["params"]["session_id"].text, "tip")
+        let submit = try XCTUnwrap(host.requests.first { $0["method"].text == "prompt.submit" })
+        XCTAssertEqual(submit["params"]["text"].text, "🎤 ship it")
+        XCTAssertFalse(methods(host).contains("session.create"), "A reply opens no new chat")
+        XCTAssertEqual(voiceNotes.audio(forMessageText: "🎤 ship it"), audio)
+    }
+
+    func testTheSameClipIsNeverSentTwice() async {
+        var sends = 0
+        let link = clipLink(openNewChat: { _ in sends += 1; return self.delivered("ship it") }).link
+        let first = await link.takeClip(WatchClip(id: "c-1"), audio: audio)
+        let again = await link.takeClip(WatchClip(id: "c-1"), audio: audio)
+        XCTAssertEqual(sends, 1)
+        XCTAssertNotNil(first)
+        XCTAssertEqual(again, first, "The Watch hears the same word again")
+        _ = await link.takeClip(WatchClip(id: "c-2"), audio: audio)
+        XCTAssertEqual(sends, 2, "Another note is another chat")
+    }
+
+    func testAClipThatWentNowhereCanComeAgainAndOneThatMayHaveArrivedCannot() async {
+        var answers: [QuickVoiceSender.Delivery] = [.failed("JARVIS could not be reached.", mayRetry: true), delivered("ship it")]
+        let link = clipLink(openNewChat: { _ in answers.removeFirst() }).link
+        let failed = await link.takeClip(WatchClip(id: "c-1"), audio: audio)
+        XCTAssertEqual(failed, .clipResult(WatchClipResult(id: "c-1", outcome: .failed("JARVIS could not be reached."), mayRetry: true)))
+        guard case .clipResult(let result)? = await link.takeClip(WatchClip(id: "c-1"), audio: audio) else { return XCTFail("A result") }
+        XCTAssertEqual(result.outcome, .sent, "Try again on the Watch sends the same clip")
+
+        var sends = 0
+        let unsure = clipLink(openNewChat: { _ in sends += 1; return .failed("The note could not be sent.") }).link
+        _ = await unsure.takeClip(WatchClip(id: "c-1"), audio: audio)
+        _ = await unsure.takeClip(WatchClip(id: "c-1"), audio: audio)
+        XCTAssertEqual(sends, 1)
+    }
+
+    func testAnEmptyClipIsSaidNotSent() async {
+        let link = clipLink().link
+        guard case .clipResult(let result)? = await link.takeClip(WatchClip(id: "c-1"), audio: nil) else { return XCTFail("A result") }
+        guard case .failed(let reason) = result.outcome else { return XCTFail("Nothing arrived: nothing is sent") }
+        XCTAssertFalse(reason.isEmpty)
+    }
+
+    func testTheIdsOfTakenClipsOutliveTheApp() {
+        let suite = "PhoneWatchLinkTests.ledger"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var ledger = WatchClipLedger(defaults: defaults)
+        XCTAssertEqual(ledger.take("c-1"), .new)
+        var relaunched = WatchClipLedger(defaults: defaults)
+        XCTAssertEqual(relaunched.take("c-1"), .taken(nil), "The phone app restarted mid-send: still not sent again")
+    }
 }

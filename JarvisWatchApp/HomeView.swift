@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// The Watch's home: what became of the last send, a call the iPhone is on, JARVIS's last words in
-/// the marked chat, the big round mic with Ask JARVIS under it, what is waiting for an answer, the
-/// notes waiting for the iPhone, the chats to open, and the settings.
+/// the marked chat, the big round mic with Ask JARVIS under it (each records for a new chat), what
+/// is waiting for an answer, what waits for the iPhone, the chats to open, and the settings.
 struct HomeView: View {
     private var model: WatchModel { WatchModel.shared }
+    /// The waiting text that was tapped, to send again or drop.
+    @State private var heldNote: WatchVoiceNote?
 
     var body: some View {
         List {
@@ -46,7 +48,6 @@ struct HomeView: View {
                 .listRowBackground(Color.clear)
                 .accessibilityLabel(Text("Voice note"))
                 .handGestureShortcut(.primaryAction)
-                // Never off: with no chat marked the note goes to the phone's newest chat.
                 Button { model.tapMic(asking: true) } label: {
                     Label("Ask JARVIS", systemImage: "waveform")
                 }
@@ -62,20 +63,20 @@ struct HomeView: View {
                     }
                 }
             }
-            if !model.outbox.notes.isEmpty {
+            if model.notesWaiting > 0 {
                 Section {
                     HStack {
                         Text("Waiting for iPhone")
                         Spacer()
-                        Text(model.outbox.notes.count.formatted(.number)).foregroundStyle(.secondary)
+                        Text(model.notesWaiting.formatted(.number)).foregroundStyle(.secondary)
                     }
                     .font(.caption)
                     ForEach(model.outbox.notes) { note in
-                        Button { model.editHeldNote(note.id) } label: {
+                        Button { heldNote = note } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(note.transcript).lineLimit(2)
+                                Text(verbatim: note.transcript).lineLimit(2)
                                 if let reason = model.outbox.refusals[note.id] {
-                                    Text(reason).font(.caption2).foregroundStyle(.yellow).lineLimit(2)
+                                    Text(verbatim: reason).font(.caption2).foregroundStyle(.yellow).lineLimit(2)
                                 }
                             }
                         }
@@ -101,6 +102,12 @@ struct HomeView: View {
             }
         }
         .navigationTitle(Text(verbatim: "JARVIS"))
+        .confirmationDialog(Text(verbatim: heldNote?.transcript ?? ""),
+                            isPresented: Binding(get: { heldNote != nil }, set: { if !$0 { heldNote = nil } }),
+                            titleVisibility: .visible, presenting: heldNote) { note in
+            Button("Try again") { model.retryHeldNote(note.id) }
+            Button("Delete", role: .destructive) { model.dropHeldNote(note.id) }
+        }
     }
 }
 

@@ -8,31 +8,82 @@ import Foundation
 /// (Enrique's rule, 2026-10-21): it is kept in `VoiceNoteLocalStore` under the sent text,
 /// as every voice note's is, so the chat's audio bubble can play it.
 enum QuickVoiceSender {
+    /// How a delivery went, for a caller that needs more than Quick Voice's pill shows: the
+    /// Watch's notes (`PhoneWatchLink`) open the new chat on the wrist.
+    struct Delivery {
+        let outcome: QuickVoiceController.Outcome
+        /// The new chat, once the note is in it.
+        var chat: HermesSessionDestination?
+        var transcript = ""
+        /// The note surely never reached JARVIS: the same clip can be sent again without
+        /// saying it twice.
+        var mayRetry = false
+
+        static func failed(_ reason: String, mayRetry: Bool = false) -> Delivery {
+            Delivery(outcome: .failed(reason), mayRetry: mayRetry)
+        }
+    }
+
+    /// What the host heard in a clip.
+    enum Heard {
+        case words(String)
+        case nothing(reason: String, mayRetry: Bool)
+    }
+
     /// The live path: the JARVIS server's saved sign-in and the app's shared connection
     /// pool, which the `audio` background mode keeps usable while the phone is locked.
     @MainActor static func deliver(_ audio: Data,
                                    profile: String = JarvisBotRouting.generalProfile) async -> QuickVoiceController.Outcome {
-        let server = JarvisServer.address
-        guard let saved = try? BotConnectionStore().load(server: server) else {
-            return .failed(String(localized: "JARVIS is not signed in."))
+        await deliverAndTell(audio, profile: profile).outcome
+    }
+
+    /// `deliver`, saying which chat the note opened and what was heard.
+    @MainActor static func deliverAndTell(_ audio: Data,
+                                          profile: String = JarvisBotRouting.generalProfile) async -> Delivery {
+        guard let live = liveConnection() else {
+            return .failed(String(localized: "JARVIS is not signed in."), mayRetry: true)
         }
-        return await deliver(audio, profile: profile, server: server, saved: saved,
-                             connection: HermesConnections.shared.connection(for: saved, server: server))
+        return await deliverAndTell(audio, profile: profile, server: live.server, connection: live.connection)
+    }
+
+    @MainActor private static func liveConnection() -> (server: URL, connection: HermesConnection)? {
+        let server = JarvisServer.address
+        guard let saved = try? BotConnectionStore().load(server: server) else { return nil }
+        return (server, HermesConnections.shared.connection(for: saved, server: server))
+    }
+
+    /// The words in a clip, from the host's transcription on `profile`, over the live connection.
+    @MainActor static func hear(_ audio: Data, profile: String) async -> Heard {
+        guard let live = liveConnection() else {
+            return .nothing(reason: String(localized: "JARVIS is not signed in."), mayRetry: true)
+        }
+        return await hear(audio, profile: profile, on: live.connection)
+    }
+
+    @MainActor private static func hear(_ audio: Data, profile: String, on connection: HermesConnection) async -> Heard {
+        do {
+            let transcript = try await QuickVoiceTranscription.transcribe(audio, profile: profile, on: connection)
+            return transcript.isEmpty ? .nothing(reason: String(localized: "Nothing was said."), mayRetry: false)
+                : .words(transcript)
+        } catch {
+            JarvisClientLog.record("quickVoice", "transcribe failed: \(HermesConnectionLog.reason(error))")
+            return .nothing(reason: String(localized: "The recording could not be transcribed."), mayRetry: true)
+        }
     }
 
     /// Tests reach this seam: an explicit server, sign-in and connection, so nothing
     /// touches the Keychain or the shared pool.
     @MainActor static func deliver(_ audio: Data, profile: String, server: URL, saved: BotConnection,
                                    connection: HermesConnection) async -> QuickVoiceController.Outcome {
+        await deliverAndTell(audio, profile: profile, server: server, connection: connection).outcome
+    }
+
+    @MainActor static func deliverAndTell(_ audio: Data, profile: String, server: URL,
+                                          connection: HermesConnection) async -> Delivery {
         let transcript: String
-        do {
-            transcript = try await QuickVoiceTranscription.transcribe(audio, profile: profile, on: connection)
-        } catch {
-            JarvisClientLog.record("quickVoice", "transcribe failed: \(HermesConnectionLog.reason(error))")
-            return .failed(String(localized: "The recording could not be transcribed."))
-        }
-        guard !transcript.isEmpty else {
-            return .failed(String(localized: "Nothing was said."))
+        switch await hear(audio, profile: profile, on: connection) {
+        case .words(let words): transcript = words
+        case .nothing(let reason, let mayRetry): return .failed(reason, mayRetry: mayRetry)
         }
         // Bot routing asks with the words alone — no 🎤 marker — and only a general
         // chat's first message asks (`JarvisBotRouting.routes`).
@@ -51,12 +102,14 @@ enum QuickVoiceSender {
         switch attempt {
         case .sent(let key):
             VoiceNoteLocalStore.shared.save(audio, forMessageText: message)
-            guard let url = HermesDeepLink.sessionURL(
-                for: HermesSessionDestination(server: server, profile: target, key: key)) else {
+            let chat = HermesSessionDestination(server: server, profile: target, key: key)
+            guard let url = HermesDeepLink.sessionURL(for: chat) else {
                 return .failed(String(localized: "The chat could not be opened."))
             }
-            return .sent(url)
-        case .beforePrompt(let reason), .afterPrompt(let reason):
+            return Delivery(outcome: .sent(url), chat: chat, transcript: transcript)
+        case .beforePrompt(let reason):
+            return .failed(reason, mayRetry: true)
+        case .afterPrompt(let reason):
             return .failed(reason)
         }
     }

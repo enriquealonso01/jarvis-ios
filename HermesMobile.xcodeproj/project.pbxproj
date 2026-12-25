@@ -715,6 +715,7 @@
 		DEC000000000000000000206 /* WatchShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000205 /* WatchShortcuts.swift */; };
 		DEC00000000000000000020A /* WatchSmoke.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000209 /* WatchSmoke.swift */; };
 		DEC000000000000000000208 /* WatchTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC000000000000000000207 /* WatchTrace.swift */; };
+		DEC00000000000000000020C /* WatchRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC00000000000000000020B /* WatchRecorder.swift */; };
 		DEF000000000000000000102 /* JarvisControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF000000000000000000101 /* JarvisControls.swift */; };
 /* End PBXBuildFile section */
 
@@ -1497,6 +1498,7 @@
 		DEC000000000000000000205 /* WatchShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShortcuts.swift; sourceTree = "<group>"; };
 		DEC000000000000000000209 /* WatchSmoke.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSmoke.swift; sourceTree = "<group>"; };
 		DEC000000000000000000207 /* WatchTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTrace.swift; sourceTree = "<group>"; };
+		DEC00000000000000000020B /* WatchRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRecorder.swift; sourceTree = "<group>"; };
 		DEF000000000000000000101 /* JarvisControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisControls.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -2583,6 +2585,7 @@
 				DEC000000000000000000205 /* WatchShortcuts.swift */,
 				DEC000000000000000000209 /* WatchSmoke.swift */,
 				DEC000000000000000000207 /* WatchTrace.swift */,
+				DEC00000000000000000020B /* WatchRecorder.swift */,
 			);
 			path = JarvisWatchApp;
 			sourceTree = "<group>";
@@ -3610,6 +3613,7 @@
 				DEC000000000000000000206 /* WatchShortcuts.swift in Sources */,
 				DEC00000000000000000020A /* WatchSmoke.swift in Sources */,
 				DEC000000000000000000208 /* WatchTrace.swift in Sources */,
+				DEC00000000000000000020C /* WatchRecorder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

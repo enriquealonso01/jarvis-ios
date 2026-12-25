@@ -72,6 +72,13 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     /// Hands the Watch's sleep word, and the day it was read for, to the bridge. Injected so a
     /// test never reaches a server.
     private let forwardReadiness: @MainActor (WatchReadiness, String) async -> Bool
+    /// Sends a recorded note to a new chat, as the phone's own Quick Voice does.
+    private let openNewChat: @MainActor (Data) async -> QuickVoiceSender.Delivery
+    /// The words in a recorded reply, heard on its chat's Profile.
+    private let hear: @MainActor (Data, String) async -> QuickVoiceSender.Heard
+    /// Where a reply's clip is kept, for its bubble to play.
+    private let voiceNotes: VoiceNoteLocalStore
+    private var clips: WatchClipLedger
     private let watcher = AllSessionsRequestWatcher()
     private var loop: Task<Void, Never>?
     /// `start()` ran and `stop()` has not ended it.
@@ -96,12 +103,19 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     init(link: (any WatchLinkSession)? = nil,
          makeClient: @escaping @MainActor () -> (any BotTransport)? = PhoneWatchLink.liveClient,
          approvals: JarvisApprovalsStore = .shared, calls: CallManager = .shared,
-         forwardReadiness: @escaping @MainActor (WatchReadiness, String) async -> Bool = PhoneWatchLink.postReadiness) {
+         forwardReadiness: @escaping @MainActor (WatchReadiness, String) async -> Bool = PhoneWatchLink.postReadiness,
+         openNewChat: @escaping @MainActor (Data) async -> QuickVoiceSender.Delivery = { await QuickVoiceSender.deliverAndTell($0) },
+         hear: @escaping @MainActor (Data, String) async -> QuickVoiceSender.Heard = { await QuickVoiceSender.hear($0, profile: $1) },
+         voiceNotes: VoiceNoteLocalStore = .shared, defaults: UserDefaults = .standard) {
         self.link = link
         self.makeClient = makeClient
         self.approvals = approvals
         self.calls = calls
         self.forwardReadiness = forwardReadiness
+        self.openNewChat = openNewChat
+        self.hear = hear
+        self.voiceNotes = voiceNotes
+        clips = WatchClipLedger(defaults: defaults)
         super.init()
     }
 
@@ -289,7 +303,7 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
             return .readinessResult(sent: await forwardReadiness(readiness, day))
         case .readChat(let session):
             return .chat(await readChat(session))
-        case .snapshot, .voiceNoteResult, .answerResult, .callState, .readinessResult, .chat:
+        case .snapshot, .voiceNoteResult, .answerResult, .callState, .readinessResult, .chat, .clipResult:
             // The phone's own words, echoed back.
             return nil
         }
@@ -396,6 +410,64 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     private static func fallbackWords(_ json: String) -> [String] {
         let blocks = (try? JSONDecoder().decode(BotJSON.self, from: Data(json.utf8)))?["blocks"].list ?? []
         return blocks.compactMap { $0["fallbackText"].text }
+    }
+
+    /// A note recorded on the Watch, and what to tell it: transcribed on the host, then into a new
+    /// chat as the phone's own Quick Voice opens one, or, for a reply, into the chat it names. A
+    /// clip taken before is never sent again; its result is, when this run of the app has it, and
+    /// nothing is said while the first is still on its way.
+    func takeClip(_ clip: WatchClip, audio: Data?) async -> WatchMessage? {
+        noteWatch()
+        let name = "clip \(clip.id.prefix(8))"
+        JarvisClientLog.record("watch", "\(name) arrived: \(audio?.count ?? 0) bytes, "
+                               + "\(clip.isAsk ? "ask" : "note") for \(clip.session == nil ? "a new chat" : "its chat")")
+        if case .taken(let known) = clips.take(clip.id) {
+            JarvisClientLog.record("watch", "\(name) was taken before: not sent again")
+            return known.map(WatchMessage.clipResult)
+        }
+        let result: WatchClipResult
+        if let audio, !audio.isEmpty {
+            result = await send(clip, audio: audio)
+        } else {
+            result = WatchClipResult(id: clip.id, outcome: .failed(String(localized: "Nothing was recorded.")), isAsk: clip.isAsk)
+        }
+        clips.settle(result)
+        switch result.outcome {
+        case .sent:
+            JarvisClientLog.record("watch", "\(name) sent to \(clip.session == nil ? "a new chat" : "its chat") "
+                                   + "on \(result.session?.profile ?? "?")")
+        case .failed(let reason):
+            JarvisClientLog.record("watch", "\(name) not sent: \(reason) (may retry: \(result.mayRetry ? "yes" : "no"))")
+        }
+        return .clipResult(result)
+    }
+
+    private func send(_ clip: WatchClip, audio: Data) async -> WatchClipResult {
+        func failed(_ reason: String, mayRetry: Bool) -> WatchClipResult {
+            WatchClipResult(id: clip.id, outcome: .failed(reason), isAsk: clip.isAsk, mayRetry: mayRetry)
+        }
+        guard let session = clip.session else {
+            let delivery = await openNewChat(audio)
+            if case .failed(let reason) = delivery.outcome { return failed(reason, mayRetry: delivery.mayRetry) }
+            // Its opening words name the chat until the host gives it a title.
+            let chat = delivery.chat.map {
+                WatchSession(id: $0.key, profile: $0.profile ?? JarvisBotRouting.generalProfile,
+                             title: String(delivery.transcript.prefix(60)), preview: delivery.transcript)
+            }
+            return WatchClipResult(id: clip.id, outcome: .sent, session: chat, transcript: delivery.transcript, isAsk: clip.isAsk)
+        }
+        let words: String
+        switch await hear(audio, session.profile) {
+        case .words(let heard): words = heard
+        case .nothing(let reason, let mayRetry): return failed(reason, mayRetry: mayRetry)
+        }
+        JarvisClientLog.record("watch", "clip \(clip.id.prefix(8)) transcribed")
+        let (outcome, _) = await submitVoiceNote(WatchVoiceNote(id: clip.id, transcript: words, session: session,
+                                                                createdAt: clip.recordedAt))
+        // Whether a prompt that failed still reached JARVIS is not known: never sent again.
+        if case .failed(let reason) = outcome { return failed(reason, mayRetry: false) }
+        voiceNotes.save(audio, forMessageText: VoiceNoteText.message(transcript: words))
+        return WatchClipResult(id: clip.id, outcome: .sent, session: session, transcript: words, isAsk: clip.isAsk)
     }
 
     /// Submits the Watch's transcript to its chat as the user's own message, the way Quick Voice
@@ -540,11 +612,38 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
         else { link.keepLatest(dictionary) }
     }
 
-    /// A result the Watch must get once its request arrives by a queue.
+    /// A result the Watch must get once its request arrives by a queue: at once when it is in
+    /// reach, and by the queue when it is not, or left between the two.
     private func deliver(_ message: WatchMessage) {
         guard let link else { return }
-        let dictionary = message.dictionary
-        if link.isReachable { link.send(dictionary) { _ in } } else { link.queue(dictionary) }
+        guard link.isReachable else {
+            link.queue(message.dictionary)
+            return
+        }
+        link.send(message.dictionary) { @Sendable [weak self] error in
+            guard error != nil else { return }
+            Task { @MainActor in self?.link?.queue(message.dictionary) }
+        }
+    }
+
+    /// A file from the Watch, worked through in background time: the transfer may have woken the
+    /// phone in a pocket. When iOS takes that time back the work goes on at the app's next run.
+    private func received(_ clip: WatchClip, audio: Data?) async {
+        var awake = UIBackgroundTaskIdentifier.invalid
+        let endBackgroundTask = {
+            guard awake != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(awake)
+            awake = .invalid
+        }
+        awake = UIApplication.shared.beginBackgroundTask(withName: "jarvis.watch.clip") {
+            Task { @MainActor in
+                JarvisClientLog.record("watch", "clip \(clip.id.prefix(8)): background time ran out")
+                endBackgroundTask()
+            }
+        }
+        defer { endBackgroundTask() }
+        guard let answer = await takeClip(clip, audio: audio) else { return }
+        deliver(answer)
     }
 }
 
@@ -593,5 +692,13 @@ extension PhoneWatchLink {
             guard let answer = await self.handle(parsed) else { return }
             self.deliver(answer)
         }
+    }
+
+    /// A note recorded on the Watch. The system deletes the file when this returns, so it is read
+    /// here.
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        let clip = WatchClip(metadata: file.metadata, fileName: file.fileURL.lastPathComponent)
+        let audio = try? Data(contentsOf: file.fileURL)
+        Task { @MainActor in await self.received(clip, audio: audio) }
     }
 }

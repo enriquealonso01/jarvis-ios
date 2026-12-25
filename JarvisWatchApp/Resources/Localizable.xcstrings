@@ -1,8 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Speak" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"تحدّث"}},"de":{"stringUnit":{"state":"needs_review","value":"Sprechen"}},"es":{"stringUnit":{"state":"needs_review","value":"Hablar"}},"fr":{"stringUnit":{"state":"needs_review","value":"Parler"}},"he":{"stringUnit":{"state":"needs_review","value":"דבר"}},"it":{"stringUnit":{"state":"needs_review","value":"Parla"}},"ja":{"stringUnit":{"state":"needs_review","value":"話す"}},"ko":{"stringUnit":{"state":"needs_review","value":"말하기"}},"nl":{"stringUnit":{"state":"needs_review","value":"Spreek"}},"pl":{"stringUnit":{"state":"needs_review","value":"Mów"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Falar"}},"ru":{"stringUnit":{"state":"needs_review","value":"Говорить"}},"tr":{"stringUnit":{"state":"needs_review","value":"Konuş"}},"ur":{"stringUnit":{"state":"needs_review","value":"بولیں"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"講話"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"说话"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"說話"}}}},
-    "newest chat" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"أحدث محادثة"}},"de":{"stringUnit":{"state":"needs_review","value":"neuester Chat"}},"es":{"stringUnit":{"state":"needs_review","value":"el chat más reciente"}},"fr":{"stringUnit":{"state":"needs_review","value":"discussion la plus récente"}},"he":{"stringUnit":{"state":"needs_review","value":"הצ׳אט האחרון"}},"it":{"stringUnit":{"state":"needs_review","value":"chat più recente"}},"ja":{"stringUnit":{"state":"needs_review","value":"最新のチャット"}},"ko":{"stringUnit":{"state":"needs_review","value":"최근 채팅"}},"nl":{"stringUnit":{"state":"needs_review","value":"nieuwste chat"}},"pl":{"stringUnit":{"state":"needs_review","value":"najnowszy czat"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"conversa mais recente"}},"ru":{"stringUnit":{"state":"needs_review","value":"последний чат"}},"tr":{"stringUnit":{"state":"needs_review","value":"en yeni sohbet"}},"ur":{"stringUnit":{"state":"needs_review","value":"تازہ ترین چیٹ"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"最新對話"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"最新对话"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"最新對話"}}}},
+    "Sent to a new chat." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"أُرسلت إلى محادثة جديدة."}},"de":{"stringUnit":{"state":"needs_review","value":"An einen neuen Chat gesendet."}},"es":{"stringUnit":{"state":"needs_review","value":"Enviado a un chat nuevo."}},"fr":{"stringUnit":{"state":"needs_review","value":"Envoyé dans une nouvelle discussion."}},"he":{"stringUnit":{"state":"needs_review","value":"נשלח לצ'אט חדש."}},"it":{"stringUnit":{"state":"needs_review","value":"Inviato in una nuova chat."}},"ja":{"stringUnit":{"state":"needs_review","value":"新しいチャットに送信しました。"}},"ko":{"stringUnit":{"state":"needs_review","value":"새 채팅으로 전송되었습니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"Verzonden naar een nieuwe chat."}},"pl":{"stringUnit":{"state":"needs_review","value":"Wysłano do nowego czatu."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Enviado para uma nova conversa."}},"ru":{"stringUnit":{"state":"needs_review","value":"Отправлено в новый чат."}},"tr":{"stringUnit":{"state":"needs_review","value":"Yeni bir sohbete gönderildi."}},"ur":{"stringUnit":{"state":"needs_review","value":"نئی چیٹ میں بھیج دیا گیا۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"已傳送到新對話。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"已发送到新对话。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"已傳送到新對話。"}}}},
+    "Nothing was recorded." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"لم يتم تسجيل أي شيء."}},"de":{"stringUnit":{"state":"needs_review","value":"Es wurde nichts aufgenommen."}},"es":{"stringUnit":{"state":"needs_review","value":"No se grabó nada."}},"fr":{"stringUnit":{"state":"needs_review","value":"Rien n’a été enregistré."}},"he":{"stringUnit":{"state":"needs_review","value":"לא הוקלט דבר."}},"it":{"stringUnit":{"state":"needs_review","value":"Non è stato registrato nulla."}},"ja":{"stringUnit":{"state":"needs_review","value":"何も録音されませんでした。"}},"ko":{"stringUnit":{"state":"needs_review","value":"아무것도 녹음되지 않았습니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"Er is niets opgenomen."}},"pl":{"stringUnit":{"state":"needs_review","value":"Nic nie nagrano."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Nada foi gravado."}},"ru":{"stringUnit":{"state":"needs_review","value":"Ничего не записано."}},"tr":{"stringUnit":{"state":"needs_review","value":"Hiçbir şey kaydedilmedi."}},"ur":{"stringUnit":{"state":"needs_review","value":"کچھ بھی ریکارڈ نہیں ہوا۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"沒有錄製任何內容。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"没有录制任何内容。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"沒有錄製任何內容。"}}}},
+    "Recording could not start." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"تعذّر بدء التسجيل."}},"de":{"stringUnit":{"state":"needs_review","value":"Die Aufnahme konnte nicht gestartet werden."}},"es":{"stringUnit":{"state":"needs_review","value":"No se pudo iniciar la grabación."}},"fr":{"stringUnit":{"state":"needs_review","value":"Impossible de démarrer l’enregistrement."}},"he":{"stringUnit":{"state":"needs_review","value":"לא ניתן להתחיל את ההקלטה."}},"it":{"stringUnit":{"state":"needs_review","value":"Impossibile avviare la registrazione."}},"ja":{"stringUnit":{"state":"needs_review","value":"録音を開始できませんでした。"}},"ko":{"stringUnit":{"state":"needs_review","value":"녹음을 시작할 수 없습니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"De opname kon niet worden gestart."}},"pl":{"stringUnit":{"state":"needs_review","value":"Nie można rozpocząć nagrywania."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Não foi possível iniciar a gravação."}},"ru":{"stringUnit":{"state":"needs_review","value":"Не удалось начать запись."}},"tr":{"stringUnit":{"state":"needs_review","value":"Kayıt başlatılamadı."}},"ur":{"stringUnit":{"state":"needs_review","value":"ریکارڈنگ شروع نہیں ہو سکی۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"無法開始錄音。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"无法开始录音。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"無法開始錄音。"}}}},
+    "Delete" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"حذف"}},"de":{"stringUnit":{"state":"needs_review","value":"Löschen"}},"es":{"stringUnit":{"state":"needs_review","value":"Eliminar"}},"fr":{"stringUnit":{"state":"needs_review","value":"Supprimer"}},"he":{"stringUnit":{"state":"needs_review","value":"מחק"}},"it":{"stringUnit":{"state":"needs_review","value":"Elimina"}},"ja":{"stringUnit":{"state":"needs_review","value":"削除"}},"ko":{"stringUnit":{"state":"needs_review","value":"삭제"}},"nl":{"stringUnit":{"state":"needs_review","value":"Verwijderen"}},"pl":{"stringUnit":{"state":"needs_review","value":"Usuń"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Excluir"}},"ru":{"stringUnit":{"state":"needs_review","value":"Удалить"}},"tr":{"stringUnit":{"state":"needs_review","value":"Sil"}},"ur":{"stringUnit":{"state":"needs_review","value":"حذف کریں"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"刪除"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"删除"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"刪除"}}}},
+    "Close" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"إغلاق"}},"de":{"stringUnit":{"state":"needs_review","value":"Schließen"}},"es":{"stringUnit":{"state":"needs_review","value":"Cerrar"}},"fr":{"stringUnit":{"state":"needs_review","value":"Fermer"}},"he":{"stringUnit":{"state":"needs_review","value":"סגור"}},"it":{"stringUnit":{"state":"needs_review","value":"Chiudi"}},"ja":{"stringUnit":{"state":"needs_review","value":"閉じる"}},"ko":{"stringUnit":{"state":"needs_review","value":"닫기"}},"nl":{"stringUnit":{"state":"needs_review","value":"Sluiten"}},"pl":{"stringUnit":{"state":"needs_review","value":"Zamknij"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Fechar"}},"ru":{"stringUnit":{"state":"needs_review","value":"Закрыть"}},"tr":{"stringUnit":{"state":"needs_review","value":"Kapat"}},"ur":{"stringUnit":{"state":"needs_review","value":"بند کریں"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"關閉"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"关闭"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"關閉"}}}},
+    "New chat" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"دردشة جديدة"}},"de":{"stringUnit":{"state":"needs_review","value":"Neuer Chat"}},"es":{"stringUnit":{"state":"needs_review","value":"Nuevo chat"}},"fr":{"stringUnit":{"state":"needs_review","value":"Nouvelle discussion"}},"he":{"stringUnit":{"state":"needs_review","value":"צ׳אט חדש"}},"it":{"stringUnit":{"state":"needs_review","value":"Nuova chat"}},"ja":{"stringUnit":{"state":"needs_review","value":"新規チャット"}},"ko":{"stringUnit":{"state":"needs_review","value":"새 채팅"}},"nl":{"stringUnit":{"state":"needs_review","value":"Nieuwe chat"}},"pl":{"stringUnit":{"state":"needs_review","value":"Nowy czat"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Novo chat"}},"ru":{"stringUnit":{"state":"needs_review","value":"Новый чат"}},"tr":{"stringUnit":{"state":"needs_review","value":"Yeni sohbet"}},"ur":{"stringUnit":{"state":"needs_review","value":"نئی چیٹ"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"新增聊天"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"新建聊天"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"新增聊天"}}}},
+    "Try again" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"حاول مرة أخرى"}},"de":{"stringUnit":{"state":"needs_review","value":"Erneut versuchen"}},"es":{"stringUnit":{"state":"needs_review","value":"Reintentar"}},"fr":{"stringUnit":{"state":"needs_review","value":"Réessayer"}},"he":{"stringUnit":{"state":"needs_review","value":"ניסיון נוסף"}},"it":{"stringUnit":{"state":"needs_review","value":"Riprova"}},"ja":{"stringUnit":{"state":"needs_review","value":"もう一度試す"}},"ko":{"stringUnit":{"state":"needs_review","value":"다시 시도"}},"nl":{"stringUnit":{"state":"needs_review","value":"Probeer opnieuw"}},"pl":{"stringUnit":{"state":"needs_review","value":"Spróbuj ponownie"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Tentar novamente"}},"ru":{"stringUnit":{"state":"needs_review","value":"Повторить"}},"tr":{"stringUnit":{"state":"needs_review","value":"Tekrar dene"}},"ur":{"stringUnit":{"state":"needs_review","value":"دوبارہ کوشش کریں"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"再試一次"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"重试"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"再試一次"}}}},
+    "Recording" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"جارٍ التسجيل"}},"de":{"stringUnit":{"state":"needs_review","value":"Aufnahme läuft"}},"es":{"stringUnit":{"state":"needs_review","value":"Grabando"}},"fr":{"stringUnit":{"state":"needs_review","value":"Enregistrement"}},"he":{"stringUnit":{"state":"needs_review","value":"מקליט"}},"it":{"stringUnit":{"state":"needs_review","value":"Registrazione"}},"ja":{"stringUnit":{"state":"needs_review","value":"録音中"}},"ko":{"stringUnit":{"state":"needs_review","value":"녹음 중"}},"nl":{"stringUnit":{"state":"needs_review","value":"Opname loopt"}},"pl":{"stringUnit":{"state":"needs_review","value":"Nagrywanie"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Gravando"}},"ru":{"stringUnit":{"state":"needs_review","value":"Идёт запись"}},"tr":{"stringUnit":{"state":"needs_review","value":"Kaydediliyor"}},"ur":{"stringUnit":{"state":"needs_review","value":"ریکارڈنگ جاری"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"錄音中"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"正在录音"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"錄音中"}}}},
+    "Recording stopped." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"توقف التسجيل."}},"de":{"stringUnit":{"state":"needs_review","value":"Aufnahme beendet."}},"es":{"stringUnit":{"state":"needs_review","value":"La grabación se detuvo."}},"fr":{"stringUnit":{"state":"needs_review","value":"Enregistrement arrêté."}},"he":{"stringUnit":{"state":"needs_review","value":"ההקלטה נעצרה."}},"it":{"stringUnit":{"state":"needs_review","value":"Registrazione interrotta."}},"ja":{"stringUnit":{"state":"needs_review","value":"録音が停止しました。"}},"ko":{"stringUnit":{"state":"needs_review","value":"녹음이 중지되었습니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"Opname gestopt."}},"pl":{"stringUnit":{"state":"needs_review","value":"Nagrywanie zatrzymane."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"A gravação parou."}},"ru":{"stringUnit":{"state":"needs_review","value":"Запись остановлена."}},"tr":{"stringUnit":{"state":"needs_review","value":"Kayıt durdu."}},"ur":{"stringUnit":{"state":"needs_review","value":"ریکارڈنگ رک گئی۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"錄音已停止。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"录音已停止。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"錄音已停止。"}}}},
+    "Opening the microphone…" : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"جارٍ فتح الميكروفون…"}},"de":{"stringUnit":{"state":"needs_review","value":"Mikrofon wird geöffnet…"}},"es":{"stringUnit":{"state":"needs_review","value":"Abriendo el micrófono…"}},"fr":{"stringUnit":{"state":"needs_review","value":"Ouverture du micro…"}},"he":{"stringUnit":{"state":"needs_review","value":"פותח את המיקרופון…"}},"it":{"stringUnit":{"state":"needs_review","value":"Apertura del microfono…"}},"ja":{"stringUnit":{"state":"needs_review","value":"マイクを起動中…"}},"ko":{"stringUnit":{"state":"needs_review","value":"마이크 여는 중…"}},"nl":{"stringUnit":{"state":"needs_review","value":"Microfoon openen…"}},"pl":{"stringUnit":{"state":"needs_review","value":"Włączanie mikrofonu…"}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Abrindo o microfone…"}},"ru":{"stringUnit":{"state":"needs_review","value":"Включение микрофона…"}},"tr":{"stringUnit":{"state":"needs_review","value":"Mikrofon açılıyor…"}},"ur":{"stringUnit":{"state":"needs_review","value":"مائیکروفون کھل رہا ہے…"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"正在開啟咪高風…"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"正在打开麦克风…"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"正在開啟麥克風…"}}}},
+    "Too short. Nothing was sent." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"قصير جدًا. لم يُرسل شيء."}},"de":{"stringUnit":{"state":"needs_review","value":"Zu kurz. Nichts wurde gesendet."}},"es":{"stringUnit":{"state":"needs_review","value":"Demasiado corto. No se envió nada."}},"fr":{"stringUnit":{"state":"needs_review","value":"Trop court. Rien n’a été envoyé."}},"he":{"stringUnit":{"state":"needs_review","value":"קצר מדי. דבר לא נשלח."}},"it":{"stringUnit":{"state":"needs_review","value":"Troppo breve. Non è stato inviato nulla."}},"ja":{"stringUnit":{"state":"needs_review","value":"短すぎます。何も送信されませんでした。"}},"ko":{"stringUnit":{"state":"needs_review","value":"너무 짧습니다. 아무것도 보내지 않았습니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"Te kort. Er is niets verzonden."}},"pl":{"stringUnit":{"state":"needs_review","value":"Za krótkie. Nic nie wysłano."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Curto demais. Nada foi enviado."}},"ru":{"stringUnit":{"state":"needs_review","value":"Слишком коротко. Ничего не отправлено."}},"tr":{"stringUnit":{"state":"needs_review","value":"Çok kısa. Hiçbir şey gönderilmedi."}},"ur":{"stringUnit":{"state":"needs_review","value":"بہت مختصر۔ کچھ نہیں بھیجا گیا۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"太短，沒有傳送任何內容。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"太短，未发送任何内容。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"太短，沒有傳送任何內容。"}}}},
+    "iPhone not in reach — it goes when it is." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"‏iPhone خارج النطاق — ستُرسل عندما يعود."}},"de":{"stringUnit":{"state":"needs_review","value":"iPhone nicht in Reichweite – wird gesendet, sobald es da ist."}},"es":{"stringUnit":{"state":"needs_review","value":"iPhone fuera de alcance: se enviará cuando vuelva."}},"fr":{"stringUnit":{"state":"needs_review","value":"iPhone hors de portée — l’envoi se fera à son retour."}},"he":{"stringUnit":{"state":"needs_review","value":"ה-iPhone מחוץ לטווח — יישלח כשיחזור."}},"it":{"stringUnit":{"state":"needs_review","value":"iPhone non raggiungibile: verrà inviata quando lo sarà."}},"ja":{"stringUnit":{"state":"needs_review","value":"iPhoneが圏外です。戻ったら送信します。"}},"ko":{"stringUnit":{"state":"needs_review","value":"iPhone이 범위 밖에 있음 — 돌아오면 전송됩니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"iPhone buiten bereik — wordt verzonden zodra hij er is."}},"pl":{"stringUnit":{"state":"needs_review","value":"iPhone poza zasięgiem — wyśle się, gdy wróci."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"iPhone fora de alcance — será enviada quando ele voltar."}},"ru":{"stringUnit":{"state":"needs_review","value":"iPhone вне зоны — отправится, когда он появится."}},"tr":{"stringUnit":{"state":"needs_review","value":"iPhone erişimde değil — erişime girince gönderilecek."}},"ur":{"stringUnit":{"state":"needs_review","value":"iPhone پہنچ میں نہیں — آتے ہی بھیج دیا جائے گا۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"iPhone 不在範圍內，返回後便會傳送。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"iPhone 不在范围内，恢复后会发送。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"iPhone 不在範圍內，恢復後會傳送。"}}}},
+    "On its way. iPhone will finish it." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"في الطريق. سيُكمل iPhone الإرسال."}},"de":{"stringUnit":{"state":"needs_review","value":"Unterwegs. Das iPhone erledigt den Rest."}},"es":{"stringUnit":{"state":"needs_review","value":"En camino. El iPhone lo terminará."}},"fr":{"stringUnit":{"state":"needs_review","value":"En route. L’iPhone terminera l’envoi."}},"he":{"stringUnit":{"state":"needs_review","value":"בדרך. ה-iPhone ישלים את השליחה."}},"it":{"stringUnit":{"state":"needs_review","value":"In arrivo. Completerà l’iPhone."}},"ja":{"stringUnit":{"state":"needs_review","value":"送信中です。残りはiPhoneが行います。"}},"ko":{"stringUnit":{"state":"needs_review","value":"전송 중입니다. 나머지는 iPhone이 처리합니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"Onderweg. De iPhone maakt het af."}},"pl":{"stringUnit":{"state":"needs_review","value":"W drodze. iPhone dokończy wysyłanie."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"A caminho. O iPhone vai concluir."}},"ru":{"stringUnit":{"state":"needs_review","value":"В пути. iPhone завершит отправку."}},"tr":{"stringUnit":{"state":"needs_review","value":"Yolda. Gerisini iPhone tamamlayacak."}},"ur":{"stringUnit":{"state":"needs_review","value":"راستے میں ہے۔ iPhone اسے مکمل کرے گا۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"傳送中，iPhone 會完成餘下步驟。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"正在发送，iPhone 会完成剩余步骤。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"傳送中，iPhone 會完成剩餘步驟。"}}}},
+    "The note did not reach the iPhone." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"لم تصل الملاحظة إلى iPhone."}},"de":{"stringUnit":{"state":"needs_review","value":"Die Notiz hat das iPhone nicht erreicht."}},"es":{"stringUnit":{"state":"needs_review","value":"La nota no llegó al iPhone."}},"fr":{"stringUnit":{"state":"needs_review","value":"La note n’est pas arrivée sur l’iPhone."}},"he":{"stringUnit":{"state":"needs_review","value":"ההערה לא הגיעה ל-iPhone."}},"it":{"stringUnit":{"state":"needs_review","value":"La nota non è arrivata all’iPhone."}},"ja":{"stringUnit":{"state":"needs_review","value":"メモがiPhoneに届きませんでした。"}},"ko":{"stringUnit":{"state":"needs_review","value":"메모가 iPhone에 도달하지 못했습니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"De notitie heeft de iPhone niet bereikt."}},"pl":{"stringUnit":{"state":"needs_review","value":"Notatka nie dotarła do iPhone’a."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"A nota não chegou ao iPhone."}},"ru":{"stringUnit":{"state":"needs_review","value":"Заметка не дошла до iPhone."}},"tr":{"stringUnit":{"state":"needs_review","value":"Not iPhone’a ulaşmadı."}},"ur":{"stringUnit":{"state":"needs_review","value":"نوٹ iPhone تک نہیں پہنچا۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"筆記未能送達 iPhone。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"笔记未能送达 iPhone。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"筆記未能送達 iPhone。"}}}},
+    "The microphone is off for JARVIS. Turn it on in Watch Settings, Privacy & Security, Microphone." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"الميكروفون متوقف لـ JARVIS. شغّله من إعدادات الساعة، الخصوصية والأمن، الميكروفون."}},"de":{"stringUnit":{"state":"needs_review","value":"Das Mikrofon ist für JARVIS aus. Schalte es in den Watch-Einstellungen unter Datenschutz & Sicherheit, Mikrofon ein."}},"es":{"stringUnit":{"state":"needs_review","value":"El micrófono está desactivado para JARVIS. Actívalo en Ajustes del Watch, Privacidad y seguridad, Micrófono."}},"fr":{"stringUnit":{"state":"needs_review","value":"Le micro est désactivé pour JARVIS. Activez-le dans Réglages de la montre, Confidentialité et sécurité, Micro."}},"he":{"stringUnit":{"state":"needs_review","value":"המיקרופון כבוי עבור JARVIS. יש להפעיל אותו בהגדרות השעון, פרטיות ואבטחה, מיקרופון."}},"it":{"stringUnit":{"state":"needs_review","value":"Il microfono è disattivato per JARVIS. Attivalo in Impostazioni di Watch, Privacy e sicurezza, Microfono."}},"ja":{"stringUnit":{"state":"needs_review","value":"JARVISのマイクがオフです。Watchの設定、プライバシーとセキュリティ、マイクでオンにしてください。"}},"ko":{"stringUnit":{"state":"needs_review","value":"JARVIS의 마이크가 꺼져 있습니다. Watch 설정, 개인정보 보호 및 보안, 마이크에서 켜세요."}},"nl":{"stringUnit":{"state":"needs_review","value":"De microfoon staat uit voor JARVIS. Zet hem aan in Watch-instellingen, Privacy en beveiliging, Microfoon."}},"pl":{"stringUnit":{"state":"needs_review","value":"Mikrofon jest wyłączony dla JARVIS. Włącz go w Ustawieniach zegarka: Prywatność i ochrona, Mikrofon."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"O microfone está desativado para o JARVIS. Ative em Ajustes do Watch, Privacidade e Segurança, Microfone."}},"ru":{"stringUnit":{"state":"needs_review","value":"Микрофон для JARVIS выключен. Включите его в настройках часов: Конфиденциальность и безопасность, Микрофон."}},"tr":{"stringUnit":{"state":"needs_review","value":"Mikrofon JARVIS için kapalı. Watch Ayarları, Gizlilik ve Güvenlik, Mikrofon bölümünden açın."}},"ur":{"stringUnit":{"state":"needs_review","value":"JARVIS کے لیے مائیکروفون بند ہے۔ Watch کی سیٹنگز، پرائیویسی اور سیکیورٹی، مائیکروفون میں آن کریں۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"JARVIS 的咪高風已關閉。請在 Watch 的設定、私隱與保安、咪高風中開啟。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"JARVIS 的麦克风已关闭。请在 Watch 的设置、隐私与安全性、麦克风中打开。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"JARVIS 的麥克風已關閉。請在 Watch 的設定、隱私權與安全性、麥克風中開啟。"}}}},
+    "Record a voice note for JARVIS." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"سجّل ملاحظة صوتية لـ JARVIS."}},"de":{"stringUnit":{"state":"needs_review","value":"Eine Sprachnotiz für JARVIS aufnehmen."}},"es":{"stringUnit":{"state":"needs_review","value":"Graba una nota de voz para JARVIS."}},"fr":{"stringUnit":{"state":"needs_review","value":"Enregistrez une note vocale pour JARVIS."}},"he":{"stringUnit":{"state":"needs_review","value":"הקלט הערה קולית ל-JARVIS."}},"it":{"stringUnit":{"state":"needs_review","value":"Registra una nota vocale per JARVIS."}},"ja":{"stringUnit":{"state":"needs_review","value":"JARVISへの音声メモを録音します。"}},"ko":{"stringUnit":{"state":"needs_review","value":"JARVIS에게 보낼 음성 메모를 녹음합니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"Neem een spraaknotitie op voor JARVIS."}},"pl":{"stringUnit":{"state":"needs_review","value":"Nagraj notatkę głosową dla JARVIS."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Grave uma nota de voz para o JARVIS."}},"ru":{"stringUnit":{"state":"needs_review","value":"Запишите голосовую заметку для JARVIS."}},"tr":{"stringUnit":{"state":"needs_review","value":"JARVIS için sesli not kaydedin."}},"ur":{"stringUnit":{"state":"needs_review","value":"JARVIS کے لیے صوتی نوٹ ریکارڈ کریں۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"為 JARVIS 錄製語音筆記。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"为 JARVIS 录制语音笔记。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"為 JARVIS 錄製語音筆記。"}}}},
     "iPhone not in reach — notes wait here until it is." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"iPhone خارج النطاق — تنتظر الملاحظات هنا حتى يعود."}},"de":{"stringUnit":{"state":"needs_review","value":"iPhone nicht in Reichweite – Notizen warten hier, bis es wieder da ist."}},"es":{"stringUnit":{"state":"needs_review","value":"iPhone fuera de alcance: las notas esperan aquí hasta que vuelva."}},"fr":{"stringUnit":{"state":"needs_review","value":"iPhone hors de portée : les notes attendent ici son retour."}},"he":{"stringUnit":{"state":"needs_review","value":"ה‑iPhone מחוץ לטווח — ההערות ממתינות כאן עד שיחזור."}},"it":{"stringUnit":{"state":"needs_review","value":"iPhone non raggiungibile: le note aspettano qui finché non torna."}},"ja":{"stringUnit":{"state":"needs_review","value":"iPhoneが圏外です — メモはつながるまでここで待機します。"}},"ko":{"stringUnit":{"state":"needs_review","value":"iPhone이 범위 밖에 있습니다 — 메모는 연결될 때까지 여기서 대기합니다."}},"nl":{"stringUnit":{"state":"needs_review","value":"iPhone niet binnen bereik – notities wachten hier tot die er weer is."}},"pl":{"stringUnit":{"state":"needs_review","value":"iPhone poza zasięgiem — notatki czekają tutaj, aż wróci."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"iPhone fora de alcance — as notas esperam aqui até ele voltar."}},"ru":{"stringUnit":{"state":"needs_review","value":"iPhone вне зоны доступа — заметки подождут здесь."}},"tr":{"stringUnit":{"state":"needs_review","value":"iPhone erişim dışında — notlar o gelene kadar burada bekler."}},"ur":{"stringUnit":{"state":"needs_review","value":"iPhone پہنچ میں نہیں — نوٹس یہیں انتظار کریں گے۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"iPhone 不在範圍內 — 備忘會在此等候。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"iPhone 不在范围内 — 备忘会在此等待。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"iPhone 不在範圍內 — 備忘會在此等候。"}}}},
     "No chat to open yet — open JARVIS on iPhone." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"لا توجد محادثة لفتحها بعد — افتح JARVIS على iPhone."}},"de":{"stringUnit":{"state":"needs_review","value":"Noch kein Chat zum Öffnen – öffne JARVIS auf dem iPhone."}},"es":{"stringUnit":{"state":"needs_review","value":"Aún no hay chat que abrir: abre JARVIS en el iPhone."}},"fr":{"stringUnit":{"state":"needs_review","value":"Aucune discussion à ouvrir pour l’instant : ouvrez JARVIS sur l’iPhone."}},"he":{"stringUnit":{"state":"needs_review","value":"אין עדיין צ׳אט לפתוח — פתח את JARVIS ב‑iPhone."}},"it":{"stringUnit":{"state":"needs_review","value":"Ancora nessuna chat da aprire: apri JARVIS su iPhone."}},"ja":{"stringUnit":{"state":"needs_review","value":"開けるチャットがまだありません — iPhoneでJARVISを開いてください。"}},"ko":{"stringUnit":{"state":"needs_review","value":"아직 열 채팅이 없습니다 — iPhone에서 JARVIS를 여세요."}},"nl":{"stringUnit":{"state":"needs_review","value":"Nog geen chat om te openen – open JARVIS op de iPhone."}},"pl":{"stringUnit":{"state":"needs_review","value":"Nie ma jeszcze czatu do otwarcia — otwórz JARVIS na iPhonie."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Ainda não há conversa para abrir — abra o JARVIS no iPhone."}},"ru":{"stringUnit":{"state":"needs_review","value":"Пока нет чата, который можно открыть, — откройте JARVIS на iPhone."}},"tr":{"stringUnit":{"state":"needs_review","value":"Henüz açılacak sohbet yok — iPhone’da JARVIS’i açın."}},"ur":{"stringUnit":{"state":"needs_review","value":"ابھی کھولنے کے لیے کوئی چیٹ نہیں — iPhone پر JARVIS کھولیں۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"尚無可開啟的對話 — 請在 iPhone 上開啟 JARVIS。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"暂无可打开的对话 — 请在 iPhone 上打开 JARVIS。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"尚無可開啟的對話 — 請在 iPhone 上開啟 JARVIS。"}}}},
     "A JARVIS call is on — try again when it ends." : {"localizations":{"ar":{"stringUnit":{"state":"needs_review","value":"هناك مكالمة JARVIS جارية — حاول مجددًا عند انتهائها."}},"de":{"stringUnit":{"state":"needs_review","value":"Ein JARVIS-Anruf läuft – versuch es erneut, wenn er endet."}},"es":{"stringUnit":{"state":"needs_review","value":"Hay una llamada de JARVIS en curso: inténtalo de nuevo cuando termine."}},"fr":{"stringUnit":{"state":"needs_review","value":"Un appel JARVIS est en cours : réessayez quand il sera terminé."}},"he":{"stringUnit":{"state":"needs_review","value":"שיחת JARVIS פעילה — נסה שוב כשתסתיים."}},"it":{"stringUnit":{"state":"needs_review","value":"È in corso una chiamata JARVIS: riprova quando finisce."}},"ja":{"stringUnit":{"state":"needs_review","value":"JARVISの通話中です — 終了後にもう一度お試しください。"}},"ko":{"stringUnit":{"state":"needs_review","value":"JARVIS 통화 중입니다 — 끝난 뒤 다시 시도하세요."}},"nl":{"stringUnit":{"state":"needs_review","value":"Er loopt een JARVIS-gesprek – probeer het opnieuw als het voorbij is."}},"pl":{"stringUnit":{"state":"needs_review","value":"Trwa połączenie JARVIS — spróbuj ponownie, gdy się zakończy."}},"pt-BR":{"stringUnit":{"state":"needs_review","value":"Há uma chamada do JARVIS em andamento — tente de novo quando terminar."}},"ru":{"stringUnit":{"state":"needs_review","value":"Идёт звонок JARVIS — попробуйте снова, когда он закончится."}},"tr":{"stringUnit":{"state":"needs_review","value":"Bir JARVIS araması sürüyor — bitince yeniden deneyin."}},"ur":{"stringUnit":{"state":"needs_review","value":"JARVIS کال جاری ہے — ختم ہونے پر دوبارہ کوشش کریں۔"}},"zh-HK":{"stringUnit":{"state":"needs_review","value":"JARVIS 通話進行中 — 結束後請再試。"}},"zh-Hans":{"stringUnit":{"state":"needs_review","value":"JARVIS 通话进行中 — 结束后请重试。"}},"zh-Hant":{"stringUnit":{"state":"needs_review","value":"JARVIS 通話進行中 — 結束後請再試。"}}}},
@@ -1698,218 +1712,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "在此截斷，其餘內容在 iPhone 上。"
-          }
-        }
-      }
-    },
-    "Dictate a note to JARVIS." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "إملاء ملاحظة إلى JARVIS."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Eine Notiz an JARVIS diktieren."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dictar una nota a JARVIS."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dicter une note à JARVIS."
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "הכתבת הערה ל‑JARVIS."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dettare una nota a JARVIS."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "JARVIS にメモを音声入力します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "JARVIS에 음성으로 메모를 작성합니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dikteer een notitie aan JARVIS."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dyktuj notatkę do JARVIS."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ditar uma nota para o JARVIS."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Надиктовать заметку JARVIS."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "JARVIS’e bir not dikte edin."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "JARVIS کو بول کر نوٹ لکھوائیں۔"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "聽寫筆記給 JARVIS。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "向 JARVIS 听写一条笔记。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "聽寫筆記給 JARVIS。"
-          }
-        }
-      }
-    },
-    "Dictate note" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "إملاء ملاحظة"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Notiz diktieren"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dictar nota"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dicter une note"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "הכתבת הערה"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dettare nota"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "メモを音声入力"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "음성으로 메모 작성"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Notitie dicteren"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dyktuj notatkę"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ditar nota"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Надиктовать заметку"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Not dikte et"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "نوٹ بول کر لکھوائیں"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "聽寫筆記"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "听写笔记"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "聽寫筆記"
           }
         }
       }
@@ -7955,112 +7757,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "你"
-          }
-        }
-      }
-    },
-    "Your note" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ملاحظتك"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Deine Notiz"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tu nota"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Votre note"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ההערה שלך"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "La tua nota"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "あなたのメモ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "내 메모"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Je notitie"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Twoja notatka"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sua nota"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Ваша заметка"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Notun"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "آپ کا نوٹ"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "你的筆記"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "你的笔记"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "你的筆記"
           }
         }
       }

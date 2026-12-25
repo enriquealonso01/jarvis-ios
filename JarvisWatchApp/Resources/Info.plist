@@ -35,8 +35,11 @@
 	<string>JARVIS reads last night's sleep and heart-rate variability to tell how you slept. One word, rested, normal or recover, goes to your JARVIS; nothing else leaves the Watch.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>JARVIS only reads sleep and heart-rate variability; it never writes to your health data.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>JARVIS records the voice notes you send from your Watch. The recording goes to your iPhone, which has your JARVIS write it down.</string>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>voip</string>
 	</array>
 	<key>WKApplication</key>
