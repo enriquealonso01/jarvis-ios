@@ -127,3 +127,70 @@ enum WatchDeepLink: Hashable, Sendable {
     /// dictation by itself minutes later, when the call ended and the note screen it wrote showed.
     func opening(onCall: Bool) -> WatchDeepLink? { onCall ? nil : self }
 }
+
+/// What a way in does: the Action button, Siri, a control, the widget's tap, or one of Home's
+/// buttons. One rule for all of them, and none ends in nothing: what cannot open says why on
+/// Home. Pure, so the phone's tests cover the Watch's.
+enum WatchEntry: Equatable, Sendable {
+    case home
+    case requests
+    /// The note screen, which takes the words whether or not a chat is marked: with none, the
+    /// phone sends them to its most recently used chat.
+    case note
+    /// Ask JARVIS: the note screen, and the words go as soon as they are spoken.
+    case ask
+    case chat
+    /// There is no chat to open yet: Home, with a line that says so.
+    case noChatToOpen
+    /// A JARVIS call holds the wrist: nothing opens under it and the tap is not kept (kept, it
+    /// would open dictation by itself when the call ended); Home says so.
+    case heldByCall
+}
+
+extension WatchDeepLink {
+    /// What this way in does now. `hasChat`: a chat is marked; `onCall`: a JARVIS call is
+    /// ringing or live on the Watch.
+    func entry(hasChat: Bool, onCall: Bool) -> WatchEntry {
+        if onCall { return .heldByCall }
+        switch self {
+        case .home: return .home
+        case .requests: return .requests
+        case .note: return .note
+        case .ask: return .ask
+        case .chat: return hasChat ? .chat : .noChatToOpen
+        }
+    }
+}
+
+/// The Watch's trace lines on their way to the phone, kept in the App Group's defaults so a line
+/// written by the widget extension's process (a control's intent run there) reaches the phone
+/// the next time the app runs. Oldest first, at most `limit`. Foundation only.
+enum WatchTraceInbox {
+    static let key = "watch.trace.pending"
+    static let limit = 200
+    /// Longest line kept; the phone cuts again on its side.
+    static let lineLimit = 180
+
+    static func append(_ line: String, to defaults: UserDefaults) {
+        var lines = defaults.stringArray(forKey: key) ?? []
+        lines.append(String(line.prefix(lineLimit)))
+        if lines.count > limit { lines.removeFirst(lines.count - limit) }
+        defaults.set(lines, forKey: key)
+    }
+
+    /// Everything waiting, which leaves the inbox.
+    static func drain(_ defaults: UserDefaults) -> [String] {
+        let lines = defaults.stringArray(forKey: key) ?? []
+        if !lines.isEmpty { defaults.removeObject(forKey: key) }
+        return lines
+    }
+
+    /// The line as the phone keeps it: the Watch's own time (a queued line arrives later), and
+    /// which process wrote it, the app or the widget extension.
+    static func stamped(_ line: String, at date: Date, process: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss"
+        return "\(formatter.string(from: date)) \(process): \(line)"
+    }
+}

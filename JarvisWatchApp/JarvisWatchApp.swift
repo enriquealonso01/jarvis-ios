@@ -37,7 +37,7 @@ struct RootView: View {
                 }
             }
         }
-        .onOpenURL { url in model.open(WatchDeepLink(url: url)) }
+        .onOpenURL { url in model.open(WatchDeepLink(url: url), from: "widget url=\(url.host ?? "")") }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {
             case .active: model.becameActive()

@@ -39,6 +39,9 @@ on:
   #   compile  build only: about 3 minutes on the cached build, about 6 from scratch
   #   tests    build, then only the test classes named in only_testing
   #   full     the whole suite, same as a PR
+  #   watch-smoke  the Watch app on a watchOS simulator, launched once per way in, with
+  #            screenshots and its trace as an artifact (ci/watch_smoke.sh). Nothing else
+  #            shows a Watch screen before a build reaches a wrist: look at the screenshots.
   # PR and push runs are always full, and always build from scratch.
   #
   # The cached build (measured 2026-11-25, runs 45684456400 to 45686080032): a manual run
@@ -56,9 +59,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "compile = build only; tests = build + only_testing; full = whole suite"
+        description: "compile = build only; tests = build + only_testing; full = whole suite; watch-smoke = Watch app on a simulator"
         type: choice
-        options: [full, compile, tests]
+        options: [full, compile, tests, watch-smoke]
         default: full
       only_testing:
         description: "mode=tests: test identifiers separated by spaces, e.g. HermesMobileTests/TextMessageOutboxTests"
@@ -182,6 +185,7 @@ jobs:
     # its own (its job was skipped for a fork, said fallback, or broke).
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.run_ios == 'true' &&
+      inputs.mode != 'watch-smoke' &&
       (github.event_name != 'pull_request' ||
        (needs.cloud.outputs.verdict != 'passed' && needs.cloud.outputs.verdict != 'failed'))
     runs-on: xcode-27
@@ -396,6 +400,30 @@ jobs:
             ${{ env.CI_LOG_DIR }}
           if-no-files-found: ignore
 
+  # Manual only. The Watch app on a watchOS simulator: each way in is run, and what the screen
+  # then shows is kept as screenshots, with the app's own trace lines.
+  watch-smoke:
+    name: Watch Smoke
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'watch-smoke'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Run the Watch app's ways in on a simulator
+        run: bash ci/watch_smoke.sh watch-smoke
+
+      - name: Upload the screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: watch-smoke
+          path: watch-smoke
+          if-no-files-found: warn
+
   tooling:
     name: Tooling Tests
     runs-on: ubuntu-latest
@@ -431,6 +459,10 @@ jobs:
           if [[ "${{ needs.tooling.result }}" != "success" ]]; then
             echo "Tooling tests did not pass — failing the gate." >&2
             exit 1
+          fi
+          if [[ "${{ inputs.mode }}" == "watch-smoke" ]]; then
+            echo "A Watch smoke run: its own job is the result, the gate has nothing to judge."
+            exit 0
           fi
           if [[ "${{ needs.changes.outputs.run_ios }}" != "true" ]]; then
             echo "Docs or scripts only: no build needed. Gate passed."

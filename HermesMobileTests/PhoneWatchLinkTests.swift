@@ -173,7 +173,7 @@ final class PhoneWatchLinkTests: XCTestCase {
         let fetched = await link.handle(.fetch)
         XCTAssertEqual(fetched, WatchMessage.snapshot(WatchSnapshot(signedIn: false)), "The Watch then says to open JARVIS on iPhone")
         let sent = await link.handle(.voiceNote(note()))
-        guard case .voiceNoteResult(_, .failed)? = sent else { return XCTFail("Not signed in is not sent: \(String(describing: sent))") }
+        guard case .voiceNoteResult(_, .failed, _)? = sent else { return XCTFail("Not signed in is not sent: \(String(describing: sent))") }
         let answered = await link.handle(.answer(requestID: "run:s-7:r-1", choiceID: "once"))
         guard case .answerResult(_, _, .failed)? = answered else { return XCTFail("\(String(describing: answered))") }
     }
@@ -271,7 +271,7 @@ final class PhoneWatchLinkTests: XCTestCase {
                                   approvals: emptyBox(), calls: idleCalls())
 
         let reply = await link.handle(.voiceNote(note()))
-        guard case .voiceNoteResult("n-1", .failed)? = reply else { return XCTFail("A note the host refused is not sent: \(String(describing: reply))") }
+        guard case .voiceNoteResult("n-1", .failed, _)? = reply else { return XCTFail("A note the host refused is not sent: \(String(describing: reply))") }
     }
 
     func testAnAnswerToABoxApprovalIsSignedOnThisPhoneAndSentThroughTheStore() async throws {
@@ -532,5 +532,23 @@ final class PhoneWatchLinkTests: XCTestCase {
         XCTAssertEqual(watch.callStates.count, 0, "Out of reach, the ring itself is only kept as the latest state")
         XCTAssertEqual(watch.latest.compactMap { WatchMessage(dictionary: $0) }.last,
                        WatchMessage.callState(WatchCallState(callID: "c-1", state: "ringing", muted: false, transcript: nil)))
+    }
+
+    // MARK: A note that names no chat, and the Watch's trace
+
+    func testANoteThatNamesNoChatGoesToThePhonesNewestAndOneThatNamesItsOwnStays() {
+        let newest = WatchSession(id: "new", profile: "default", title: "Newest", preview: "")
+        let own = WatchSession(id: "tip", profile: "default", title: "Plan", preview: "")
+        let unnamed = WatchVoiceNote(id: "n-1", transcript: "ship it", session: nil)
+        XCTAssertEqual(PhoneWatchLink.destination(for: unnamed, newestFirst: [newest, own]), newest)
+        XCTAssertNil(PhoneWatchLink.destination(for: unnamed, newestFirst: []), "No chat at all: said, not sent nowhere")
+        let named = WatchVoiceNote(id: "n-2", transcript: "ship it", session: own)
+        XCTAssertEqual(PhoneWatchLink.destination(for: named, newestFirst: [newest]), own)
+    }
+
+    func testTheWatchsTraceLinesAreKeptAndAnswerNothing() async {
+        let link = PhoneWatchLink(link: nil, makeClient: { nil }, approvals: emptyBox(), calls: idleCalls())
+        let reply = await link.handle(.log(["12:00:01 app: launch build 126"]))
+        XCTAssertNil(reply, "A trace wants no answer")
     }
 }

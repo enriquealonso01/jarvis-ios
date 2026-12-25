@@ -84,4 +84,33 @@ final class WatchWidgetStatusTests: XCTestCase {
             XCTAssertEqual(link.opening(onCall: false), link)
         }
     }
+
+    func testNoWayInEndsInNothing() {
+        // Under a call nothing opens, and Home says so.
+        for link in [WatchDeepLink.home, .requests, .note, .ask, .chat] {
+            XCTAssertEqual(link.entry(hasChat: true, onCall: true), .heldByCall)
+            XCTAssertEqual(link.entry(hasChat: false, onCall: true), .heldByCall)
+        }
+        // With no chat marked the note and Ask JARVIS still open: the phone picks its newest chat.
+        XCTAssertEqual(WatchDeepLink.note.entry(hasChat: false, onCall: false), .note)
+        XCTAssertEqual(WatchDeepLink.ask.entry(hasChat: false, onCall: false), .ask)
+        XCTAssertEqual(WatchDeepLink.note.entry(hasChat: true, onCall: false), .note)
+        // A chat that is not there is said, not a blank Home.
+        XCTAssertEqual(WatchDeepLink.chat.entry(hasChat: false, onCall: false), .noChatToOpen)
+        XCTAssertEqual(WatchDeepLink.chat.entry(hasChat: true, onCall: false), .chat)
+        XCTAssertEqual(WatchDeepLink.requests.entry(hasChat: false, onCall: false), .requests)
+        XCTAssertEqual(WatchDeepLink.home.entry(hasChat: false, onCall: false), .home)
+    }
+
+    func testTraceLinesWaitInTheAppGroupOldestFirstAndLeaveOnce() {
+        for index in 0..<(WatchTraceInbox.limit + 5) { WatchTraceInbox.append("line \(index)", to: defaults) }
+        let lines = WatchTraceInbox.drain(defaults)
+        XCTAssertEqual(lines.count, WatchTraceInbox.limit, "The oldest give way, so the inbox cannot grow without end")
+        XCTAssertEqual(lines.first, "line 5")
+        XCTAssertEqual(lines.last, "line \(WatchTraceInbox.limit + 4)")
+        XCTAssertEqual(WatchTraceInbox.drain(defaults), [], "A line leaves once")
+
+        let stamped = WatchTraceInbox.stamped("entry button=mic", at: Date(timeIntervalSince1970: 0), process: "app")
+        XCTAssertTrue(stamped.hasSuffix(" app: entry button=mic"), stamped)
+    }
 }

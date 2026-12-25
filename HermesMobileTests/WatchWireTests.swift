@@ -35,7 +35,10 @@ final class WatchWireTests: XCTestCase {
          .chat(WatchChat(sessionID: "tip", messages: [
             WatchChatMessage(id: "tip/row-1", role: .owner, text: "ship it", at: Self.date),
             WatchChatMessage(id: "tip/row-2", role: .jarvis, text: String(repeating: "a", count: 2_000), at: nil)], isWorking: true)),
-         .chat(WatchChat(sessionID: "tip", failure: "JARVIS could not be reached."))]
+         .chat(WatchChat(sessionID: "tip", failure: "JARVIS could not be reached.")),
+         .log(["12:00:01 app: launch build 126", "12:00:02 app: entry button=mic hasChat=no onCall=no"]),
+         .voiceNote(WatchVoiceNote(id: "n-3", transcript: "ship it", session: nil, createdAt: Self.date)),
+         .voiceNoteResult(id: "n-3", outcome: .sent, session: session)]
     }
 
     func testEveryMessageSurvivesTheTripThroughWatchConnectivity() {
@@ -228,5 +231,29 @@ final class WatchWireTests: XCTestCase {
         let outbox = try JSONDecoder().decode(WatchVoiceNoteOutbox.self, from: older)
         XCTAssertEqual(outbox.notes.map(\.id), ["n1"], "Notes kept by an earlier build still go out")
         XCTAssertEqual(outbox.unsent.map(\.id), ["n1"])
+    }
+
+    func testANoteThatNamesNoChatAndTheChatThePhoneChoseAreOnTheWire() throws {
+        let note = WatchVoiceNote(id: "n-3", transcript: "ship it", session: nil, createdAt: Self.date)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(WatchMessage.voiceNote(note))) as? [String: Any])
+        let wire = try XCTUnwrap(object["voiceNote"] as? [String: Any])
+        XCTAssertNil(wire["session"], "No chat named: the key is left out, and the phone picks its newest")
+
+        // A phone on an older build answers without the chat it chose.
+        let older: [String: Any] = ["type": "voiceNoteResult", "noteID": "n-3", "outcome": ["outcome": "sent"]]
+        XCTAssertEqual(WatchMessage(dictionary: older), .voiceNoteResult(id: "n-3", outcome: .sent, session: nil))
+        // A trace with nothing readable in it is an empty batch, not an unknown message.
+        XCTAssertEqual(WatchMessage(dictionary: ["type": "log"]), .log([]))
+    }
+
+    func testAPhoneWithNoCallEndsOnlyACallTheWatchWasOn() {
+        // A phone that restarted no longer names the call. Read as "another call", that left the
+        // Watch holding one that was over, and every tap from outside was dropped for it.
+        XCTAssertTrue(WatchCallState.idle.ends(trackedID: "c-1", isAnswered: true))
+        XCTAssertFalse(WatchCallState.idle.ends(trackedID: "c-1", isAnswered: false), "A stale idle cannot drop a fresh ring")
+        let over = WatchCallState(callID: "c-1", state: "idle", muted: false, transcript: nil)
+        XCTAssertTrue(over.ends(trackedID: "c-1", isAnswered: false))
+        XCTAssertFalse(over.ends(trackedID: "c-2", isAnswered: true), "Another call's end is no concern of this one")
+        XCTAssertFalse(live.ends(trackedID: "c-1", isAnswered: true), "A call that is up is not over")
     }
 }

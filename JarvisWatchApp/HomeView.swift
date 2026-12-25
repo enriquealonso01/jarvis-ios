@@ -15,6 +15,14 @@ struct HomeView: View {
                     }
                 }
             }
+            if model.linkReady, !model.isReachable {
+                // Said, rather than every send quietly waiting.
+                Section {
+                    Label("iPhone not in reach — notes wait here until it is.", systemImage: "iphone.slash")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if let call = WatchCallCenter.shared.tracked, call.adopted {
                 Section {
                     NavigationLink(value: Screen.call) { LiveCallRow(state: call.state) }
@@ -26,7 +34,7 @@ struct HomeView: View {
                 }
             }
             Section {
-                Button { model.openNote() } label: {
+                Button { model.tapMic() } label: {
                     Image(systemName: "mic.fill")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.white)
@@ -36,14 +44,12 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(Color.clear)
-                .opacity(model.selectedSession == nil ? 0.4 : 1)
-                .disabled(model.selectedSession == nil)
                 .accessibilityLabel(Text("Voice note"))
                 .handGestureShortcut(.primaryAction)
-                Button { model.openNote(asking: true) } label: {
+                // Never off: with no chat marked the note goes to the phone's newest chat.
+                Button { model.tapMic(asking: true) } label: {
                     Label("Ask JARVIS", systemImage: "waveform")
                 }
-                .disabled(model.selectedSession == nil)
             }
             Section {
                 NavigationLink(value: Screen.requests) {

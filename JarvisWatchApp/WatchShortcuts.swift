@@ -57,10 +57,16 @@ struct WatchShortcuts: AppShortcutsProvider {
 /// Opens the microphone; the words go to the marked chat and the answer is read aloud.
 struct AskJarvisIntent: AppIntent {
     static var title: LocalizedStringResource = "Ask JARVIS"
+    /// watchOS 11 to 25 read this; from watchOS 26 Apple documents `supportedModes` instead.
     static var openAppWhenRun = true
+    /// The app comes to the front before `perform()` runs, as Apple documents for watchOS 26.
+    @available(watchOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // Written before anything else: an intent that never reaches the app is seen by its absence.
+        WatchControlOpener.trace("entry intent=AskJarvis perform")
         WatchControlOpener.open(.ask)
         return .result()
     }
@@ -69,10 +75,16 @@ struct AskJarvisIntent: AppIntent {
 /// Opens the note screen, on the microphone.
 struct DictateNoteIntent: AppIntent {
     static var title: LocalizedStringResource = "Dictate note"
+    /// watchOS 11 to 25 read this; from watchOS 26 Apple documents `supportedModes` instead.
     static var openAppWhenRun = true
+    /// The app comes to the front before `perform()` runs, as Apple documents for watchOS 26.
+    @available(watchOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // Written before anything else: an intent that never reaches the app is seen by its absence.
+        WatchControlOpener.trace("entry intent=DictateNote perform")
         WatchControlOpener.open(.note)
         return .result()
     }
@@ -81,10 +93,16 @@ struct DictateNoteIntent: AppIntent {
 /// Opens the requests waiting for the owner.
 struct OpenRequestsIntent: AppIntent {
     static var title: LocalizedStringResource = "What's waiting"
+    /// watchOS 11 to 25 read this; from watchOS 26 Apple documents `supportedModes` instead.
     static var openAppWhenRun = true
+    /// The app comes to the front before `perform()` runs, as Apple documents for watchOS 26.
+    @available(watchOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // Written before anything else: an intent that never reaches the app is seen by its absence.
+        WatchControlOpener.trace("entry intent=OpenRequests perform")
         WatchControlOpener.open(.requests)
         return .result()
     }
@@ -93,10 +111,16 @@ struct OpenRequestsIntent: AppIntent {
 /// Opens the marked chat at its newest message.
 struct OpenLastReplyIntent: AppIntent {
     static var title: LocalizedStringResource = "Last reply"
+    /// watchOS 11 to 25 read this; from watchOS 26 Apple documents `supportedModes` instead.
     static var openAppWhenRun = true
+    /// The app comes to the front before `perform()` runs, as Apple documents for watchOS 26.
+    @available(watchOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // Written before anything else: an intent that never reaches the app is seen by its absence.
+        WatchControlOpener.trace("entry intent=OpenLastReply perform")
         WatchControlOpener.open(.lastReply)
         return .result()
     }
@@ -110,6 +134,7 @@ struct SayWhatsWaitingIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        WatchControlOpener.trace("entry intent=SayWhatsWaiting perform")
         let count = WatchWidgetStatus.load(from: WatchWidgetStatus.sharedDefaults()).requests
         let line: String
         switch count {

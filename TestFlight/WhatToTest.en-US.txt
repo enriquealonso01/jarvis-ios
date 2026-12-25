@@ -1,10 +1,12 @@
-New on the Watch. Update the iPhone app too: the Watch reads everything through it.
+Watch fix. Update the iPhone app first, open it once, then open JARVIS on the Watch.
 
-Read a chat: tap one on the Watch's home. You see its last messages, and can answer with the mic or with Yes, No, Go ahead or Stop.
-Get the answer: after you send something, the chat stays open and says JARVIS is working. The Watch taps your wrist when the reply is there.
-Hear a reply: tap the small speaker under any JARVIS message.
-Ask JARVIS: tap it on home, speak, and wait. It sends by itself and reads the answer to you. Turn the reading off in the Watch app's Settings.
-Action button: on the Watch, open Settings, Action Button, choose Shortcut, then JARVIS. Pick Ask JARVIS, Voice note, What's waiting or Last reply.
-Siri: try "Ask JARVIS" or "What's waiting in JARVIS".
-Smart Stack: the JARVIS widget shows the last reply when nothing is waiting. There is also a round one for a watch face.
-Double tap: pinch twice on home to start a voice note, and pinch twice again to send it.
+1. Home, round mic: the note screen opens. If the mic does not open by itself, tap Speak. Say something, tap Send. You should see Sent.
+2. Home, Ask JARVIS: speak. It sends by itself, the chat opens and says JARVIS is working, then the answer is read to you.
+3. Both work even when no chat is ticked: the note then goes to your newest chat, and the screen says "To: newest chat".
+4. Action button: on the Watch, Settings, Action Button, Shortcut, JARVIS, pick Ask JARVIS. Press the button: JARVIS opens on the mic.
+5. Shortcuts app on the Watch: run Voice note. JARVIS opens on the note screen.
+6. Siri: "Ask JARVIS".
+7. Tap a chat on Home: its last messages show.
+
+Nothing should do nothing any more: when something cannot happen, a line on Home says why (iPhone not in reach, no chat yet, a call is on).
+If a step still fails, tell JARVIS which number. The Watch now sends its own log, so we can see what it did.
