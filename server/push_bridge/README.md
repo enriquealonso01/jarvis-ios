@@ -70,6 +70,28 @@ State: `/opt/jarvis-ios-bridge/activities.json` (0600). `GET /health` reports `a
 goes by the session stores alone. Env: `BRIDGE_HERMES_HOME` (default `/root/.hermes`),
 `BRIDGE_DASH_URL` (default `http://127.0.0.1:9119`).
 
+## Apple Watch (since 2026-12-20)
+
+The Watch app (`com.enriquecodes.jarvis.watchkitapp`) rings with the phone and answers approvals;
+the phone stays the relay. It registers its own PushKit token through the phone and gets every
+VoIP push on its own topic; no second APNs key.
+
+| Route | Who | Change |
+|---|---|---|
+| `POST /register` | app Bearer | gains an optional `watch_token` (the Watch's PushKit token, lowercase hex 64–200). Absent leaves the stored one alone; `""` clears it. Stored as `WATCH_DEVICE_TOKEN`. |
+| `GET /health` | — | adds `watch_registered` and `last_watch_push_error`. |
+| `POST /call/ended` | **app Bearer only** | `{call_id}` is acknowledged (`{"ok": true}`) and pushes nothing: APNs refuses an alert to the Watch's PushKit token, which belongs to its `.voip` topic (`BadDeviceToken`). The Watch stops ringing from the call state the phone mirrors over WatchConnectivity, or after its own 45-second ring. 422 without a `call_id`. |
+
+- Every VoIP send (`POST /call` and the scheduler tick) goes to `DEVICE_TOKEN` on `<APNS_BUNDLE_ID>.voip`
+  first, then to `WATCH_DEVICE_TOKEN` on `com.enriquecodes.jarvis.watchkitapp.voip` when one is stored.
+  The payload is the same for both, and a call counts as pushed when at least one device was sent to.
+- The Watch has its own error key (`LAST_WATCH_PUSH_ERROR`), so a Watch failure never
+  overwrites the phone's `LAST_PUSH_ERROR` and a Watch success never clears it.
+- Not deployed with the patch: the live bridge runs `origin/v3`, and this lands only once that branch does.
+
+Tests: `python -m pytest server/push_bridge -q`, or for the Watch alone without pytest,
+`python3 -m unittest discover -s server/push_bridge -p 'test_watch_tokens.py'`.
+
 ## Deploy (box, as root)
 
 The service runs from its own checkout of this repo, so the app checkout can move between
