@@ -209,6 +209,8 @@ while things hang. Exit 0 means nothing needs clearing; 1 prints a `FIX:` line.
 
 ## PR CI
 
+Since 2026-12-24 a pull request from a branch of this repository is built and tested on Xcode Cloud first, and the GitHub macOS job described here runs only when Xcode Cloud cannot take it. See [docs/xcode-cloud.md](docs/xcode-cloud.md).
+
 `.github/workflows/pr-ci.yml` pins the hosted Xcode path, iOS runtime, and phone
 model. Update these together after checking the runner's installed software;
 a missing pin fails setup rather than selecting another toolchain or runtime.
