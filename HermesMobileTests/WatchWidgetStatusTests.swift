@@ -77,10 +77,10 @@ final class WatchWidgetStatusTests: XCTestCase {
 
     func testACallHoldsTheWristSoATapOpensNothingAndIsNotKeptForAfterIt() {
         // Ringing, taken here or followed from the phone: the Action button's rule is a widget
-        // tap's too. Kept, the tap would write the note screen under the call, and open dictation
+        // tap's too. Kept, the tap would write the note screen under the call, and open the microphone
         // by itself minutes later, when the call ended and that screen appeared.
         for link in [WatchDeepLink.home, .requests, .note, .ask, .chat] {
-            XCTAssertNil(link.opening(onCall: true), "The stack stays as it is, and no dictation is asked for")
+            XCTAssertNil(link.opening(onCall: true), "The stack stays as it is, and no microphone opens")
             XCTAssertEqual(link.opening(onCall: false), link)
         }
     }
@@ -91,7 +91,7 @@ final class WatchWidgetStatusTests: XCTestCase {
             XCTAssertEqual(link.entry(hasChat: true, onCall: true), .heldByCall)
             XCTAssertEqual(link.entry(hasChat: false, onCall: true), .heldByCall)
         }
-        // With no chat marked the note and Ask JARVIS still open: the phone picks its newest chat.
+        // With no chat marked the note and Ask JARVIS still open: each makes a new chat.
         XCTAssertEqual(WatchDeepLink.note.entry(hasChat: false, onCall: false), .note)
         XCTAssertEqual(WatchDeepLink.ask.entry(hasChat: false, onCall: false), .ask)
         XCTAssertEqual(WatchDeepLink.note.entry(hasChat: true, onCall: false), .note)

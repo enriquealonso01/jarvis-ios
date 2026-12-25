@@ -375,6 +375,18 @@ import XCTest
         await fulfillment(of: [created], timeout: 5)
     }
 
+    func testADeliveryTellsWhichChatItOpenedAndWhatWasHeard() async {
+        let connection = await fixture(transcript: "ship the branch",
+                                       route: JarvisBotRoute(profile: "ios-builder", confidence: 0.9,
+                                                             reason: nil, title: "iOS Builder"),
+                                       createdProfile: { _ in }, submittedText: { _ in })
+        let delivery = await QuickVoiceSender.deliverAndTell(Data("clip".utf8), profile: "default",
+                                                             server: server, connection: connection)
+        XCTAssertEqual(delivery.chat?.key, "key-1", "The Watch opens this chat")
+        XCTAssertEqual(delivery.chat?.profile, "ios-builder")
+        XCTAssertEqual(delivery.transcript, "ship the branch")
+    }
+
     func testSilenceIsNotSent() async {
         let connection = await fixture(transcript: nil, route: nil,
                                        createdProfile: { _ in XCTFail("Silence opens no chat") },

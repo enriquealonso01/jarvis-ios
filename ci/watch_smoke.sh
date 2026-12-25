@@ -8,8 +8,9 @@
 # each launch it takes screenshots and collects the app's own trace lines. The screenshots are
 # the proof: somebody has to look at them.
 #
-# What it cannot do: press an Action button, run a Siri phrase, or reach an iPhone. Those rest
-# on the trace the Watch sends to the phone on a real device (log category `watchapp`).
+# What it cannot do: press an Action button, run a Siri phrase, hear a voice, or reach an iPhone.
+# Those rest on the trace the Watch sends to the phone on a real device (log category
+# `watchapp`). A step `fakemic` stands in for the microphone, and `answer=` for the phone.
 #
 #   ci/watch_smoke.sh <output folder>
 set -uo pipefail
@@ -74,6 +75,8 @@ scenario() {
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
   xcrun simctl uninstall "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
   if ! xcrun simctl install "$UDID" "$APP"; then echo "   install failed"; FAILED=1; return; fi
+  # The system's permission sheet would cover the recording screen.
+  xcrun simctl privacy "$UDID" grant microphone "$BUNDLE" || echo "   microphone not granted"
   local started
   started=$(date -u '+%Y-%m-%d %H:%M:%S')
   if ! xcrun simctl launch "$UDID" "$BUNDLE" -jarvisSmoke "$steps" > "$OUT/$name.launch.txt" 2>&1; then
@@ -95,22 +98,29 @@ scenario() {
   sed 's/^/   | /' "$OUT/$name.log" | tail -25
 }
 
-scenario 01-home-with-chat        "chat,messages"                 6
-scenario 02-home-no-chat          "nochat"                        6
-scenario 03-shortcut-note-chat    "chat,open=note"                4 6
-scenario 04-shortcut-ask-chat     "chat,open=ask"                 4 6
-scenario 05-shortcut-note-nochat  "nochat,open=note"              4 6
-scenario 06-shortcut-ask-nochat   "nochat,open=ask"               4 6
-scenario 07-shortcut-requests     "chat,open=requests"            6
-scenario 08-shortcut-last-reply   "chat,messages,open=lastReply"  6
-scenario 09-last-reply-no-chat    "nochat,open=lastReply"         6
-scenario 10-button-mic-nochat     "nochat,tap=mic"                6 4
-scenario 11-button-ask-chat-say   "chat,tap=ask,say"              4 5 4
-scenario 12-stale-call-then-note  "chat,staleCall,open=note"      6
-scenario 13-on-call-shortcut      "chat,onCall,open=ask"          6
-scenario 14-button-chat           "chat,messages,tap=chat"        6
-scenario 15-note-screen-nochat    "nochat,nodictate,tap=mic"      6
-scenario 16-note-screen-words     "chat,nodictate,tap=mic,say"    4 4
+scenario 01-home-with-chat        "chat,messages"                              6
+scenario 02-home-no-chat          "nochat"                                     6
+scenario 03-home-mic-real         "chat,tap=mic"                               6 4
+scenario 04-home-mic              "chat,fakemic,tap=mic"                       7
+scenario 05-home-ask              "chat,fakemic,tap=ask"                       7
+scenario 06-shortcut-note-chat    "chat,fakemic,open=note"                     6
+scenario 07-shortcut-note-nochat  "nochat,fakemic,open=note"                   6
+scenario 08-shortcut-ask-nochat   "nochat,fakemic,open=ask"                    6
+scenario 09-send-no-phone         "chat,fakemic,tap=mic,send,stay"             9
+scenario 10-send-no-phone-closes  "chat,fakemic,tap=mic,send"                  14
+scenario 11-mic-cannot-start      "chat,brokenmic,tap=mic"                     8
+scenario 12-sent-new-chat         "chat,fakemic,tap=mic,send,answer=sent,stay" 11
+scenario 13-ask-opens-its-chat    "chat,fakemic,tap=ask,send,answer=sent"      13
+scenario 14-phone-refused         "chat,fakemic,tap=mic,send,answer=failed"    11
+scenario 15-chat                  "chat,messages,tap=chat"                     6
+scenario 16-chat-reply            "chat,messages,fakemic,tap=reply"            8
+scenario 17-chat-reply-sent       "chat,messages,fakemic,tap=reply,send,answer=sent" 14
+scenario 18-shortcut-requests     "chat,open=requests"                         6
+scenario 19-shortcut-last-reply   "chat,messages,open=lastReply"               6
+scenario 20-last-reply-no-chat    "nochat,open=lastReply"                      6
+scenario 21-stale-call-then-note  "chat,staleCall,fakemic,open=note"           6
+scenario 22-on-call-shortcut      "chat,onCall,fakemic,open=ask"               6
+scenario 23-held-replies          "chat,held"                                  6
 
 ls -la "$OUT" | tail -60
 exit $FAILED

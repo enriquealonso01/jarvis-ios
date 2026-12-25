@@ -1,152 +1,109 @@
 import Foundation
 
-/// How the note screen's dictation is started. The screen asks when it opens, and again each
-/// time a note is asked for while it is already up (the Action button, a widget's tap), which it
-/// is told of by the ask's number; the ask is answered by the first try that has an interface
-/// controller to present from. On a cold launch (the Action button, a widget's tap) the SwiftUI
-/// root has none yet, so a try without one counts and the next turn of the main run loop tries
-/// again. Once the tries run out the loop rests until something kicks it (the screen appearing),
-/// and the field is there for typing either way: the tap is never dropped.
-struct WatchDictationRequest: Equatable {
-    /// Tries without an interface controller before the loop rests: one every 50 ms, so a cold
-    /// launch gets two seconds to put its root up.
-    static let turnLimit = 40
-
-    private(set) var isPending = false
-    private(set) var turns = 0
-    /// How many times dictation was asked for. The note screen is told a new ask by this: a
-    /// request that comes while the screen already shows does not make it appear again, and
-    /// nothing else about the screen changes, so its appearance cannot be what tells it.
-    private(set) var asks = 0
-    /// Presented, and waiting for the system's words.
-    private(set) var isPresenting = false
-
-    /// The screen wants dictation. The number of the ask, for the screen to be told by; nil
-    /// when the microphone is already open for the last one: that request is answered, and a
-    /// new dictation would cut off the words being spoken.
-    @discardableResult
-    mutating func ask() -> Int? {
-        guard !isPresenting else { return nil }
-        isPending = true
-        turns = 0
-        asks += 1
-        return asks
-    }
-
-    /// Whether to present now. Presenting ends the request; a try with no controller to present
-    /// from spends a try.
-    mutating func takeTurn(hasController: Bool) -> Bool {
-        guard isPending else { return false }
-        guard hasController else {
-            turns += 1
-            return false
-        }
-        isPending = false
-        turns = 0
-        isPresenting = true
-        return true
-    }
-
-    /// The request still stands and the tries have not run out.
-    var shouldKeepTrying: Bool { isPending && turns < Self.turnLimit }
-
-    /// The system gave its words, or none: the microphone is closed, and the screen may be
-    /// asked again.
-    mutating func answered() {
-        isPresenting = false
-    }
-}
-
-/// Where a note on its confirm screen is.
+/// Where a voice note on the Watch's note screen is, from the first tap to its last word.
 enum WatchNotePhase: Equatable, Sendable {
-    /// The words are on screen to be changed, and Send is live.
-    case editing
-    /// With the phone, waiting for its word. Send does nothing here: there is no dead tap.
+    /// Asking for the microphone, or waiting for it to open.
+    case starting
+    /// The microphone is open. `since` is what the elapsed time counts from.
+    case recording(since: Date)
+    /// The recording ended by itself (a call took the microphone, or the longest note was
+    /// reached): the clip is whole, and Send is still the owner's to tap.
+    case stopped(seconds: TimeInterval)
+    /// Nothing was recorded, and why, in one line.
+    case blocked(String)
+    /// Under a second: a slip of the finger, not a note. Dropped, and said.
+    case tooShort
+    /// The clip is with the system on its way to a phone in reach, whose answer is awaited.
     case sending
-    /// The phone said the server took it. The screen closes on its own.
+    /// The phone is out of reach: the system holds the clip, and delivers it when it is back.
+    case queued
+    /// In reach, but no answer yet: the phone finishes it without this screen.
+    case onItsWay
+    /// The phone said the server took it.
     case sent
-    /// The iPhone was out of reach: the note waits in the outbox, and the screen closes.
-    case kept
+    /// The phone's reason, or why the clip never reached it. `mayRetry` when the note surely
+    /// went nowhere, so sending the same clip again cannot say it twice.
+    case failed(String, mayRetry: Bool)
 }
 
-/// The note screen's state: the words, what became of a send, and where the screen is. Pure, so
-/// the phone's tests cover the Watch's flow.
-struct WatchNoteFlow: Equatable {
-    private(set) var phase: WatchNotePhase = .editing
-    /// The words as dictated or typed.
-    var draft = ""
-    /// Why the phone did not send the note, in its words. Shown with the note, which stays.
-    private(set) var failure: String?
+/// The note screen's state: one recorded clip, and what became of it. Pure, so the phone's tests
+/// cover the Watch's flow; `WatchModel` wires it to the recorder and the link.
+struct WatchNoteFlow: Equatable, Sendable {
+    /// A clip shorter than this is a slip, as on the phone (`QuickVoiceController.minimumDuration`).
+    static let minimumDuration: TimeInterval = 1
 
-    var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The clip's id, whether it is Ask JARVIS, and the chat it answers. With no chat it opens a
+    /// new one.
+    let clip: WatchClip
+    private(set) var phase: WatchNotePhase = .starting
 
-    /// Whether Send can go now: there are words, and nothing is on its way. A note with no chat
-    /// marked still goes: the phone sends it to its most recently used chat.
-    var canSend: Bool { phase == .editing && !trimmed.isEmpty }
+    init(clip: WatchClip = WatchClip()) { self.clip = clip }
 
-    /// Ask JARVIS: the words go as soon as they are spoken, and the answer is read aloud. The
-    /// confirm screen then only shows how the send went, or keeps the words it could not send.
-    var isAsk = false
+    /// A recording is starting, running, or waiting for Send: a new one would lose it.
+    var isCapturing: Bool {
+        switch phase {
+        case .starting, .recording, .stopped: return true
+        default: return false
+        }
+    }
 
-    /// Starts a send. False for nothing to send, or for one already on its way.
+    /// The clip was handed over, and what the phone says about it is still news here.
+    var isWithPhone: Bool {
+        switch phase {
+        case .sending, .queued, .onItsWay: return true
+        default: return false
+        }
+    }
+
+    /// Whether Send does anything now.
+    var canSend: Bool {
+        switch phase {
+        case .recording, .stopped, .failed(_, mayRetry: true): return true
+        default: return false
+        }
+    }
+
+    /// Whether another ask for the note screen (the mic button, the Action button, a widget's tap)
+    /// starts a new recording. Not over one still being made on the screen that is up: it is what
+    /// was asked for. A clip already handed over needs no screen, so a new note can always follow.
+    func takesNewNote(screenUp: Bool) -> Bool { !(screenUp && isCapturing) }
+
+    mutating func started(at date: Date) {
+        if phase == .starting { phase = .recording(since: date) }
+    }
+
+    mutating func couldNotStart(_ reason: String) {
+        if phase == .starting { phase = .blocked(reason) }
+    }
+
+    /// The recorder stopped, on Send or by itself. A clip too short to be a note, or an empty one,
+    /// goes no further.
+    mutating func stopped(seconds: TimeInterval, bytes: Int, nothingRecorded: String) {
+        guard case .recording = phase else { return }
+        if bytes <= 0 { phase = .blocked(nothingRecorded) }
+        else if seconds < Self.minimumDuration { phase = .tooShort }
+        else { phase = .stopped(seconds: seconds) }
+    }
+
+    /// Hands the stopped clip over, or the same clip again after a failure that allows it. False
+    /// when there is nothing to send, or it is already on its way: a second tap sends nothing.
     @discardableResult
     mutating func send() -> Bool {
-        guard canSend else { return false }
-        phase = .sending
-        failure = nil
-        return true
+        switch phase {
+        case .stopped, .failed(_, mayRetry: true):
+            phase = .sending
+            return true
+        default: return false
+        }
     }
 
-    mutating func sent() { phase = .sent }
+    mutating func queued() { if phase == .sending { phase = .queued } }
 
-    mutating func kept() { phase = .kept }
+    mutating func unanswered() { if phase == .sending { phase = .onItsWay } }
 
-    /// The phone refused it, or could not: the words stay to be changed and sent again.
-    mutating func refused(_ reason: String) {
-        failure = reason
-        phase = .editing
-    }
+    mutating func sent() { if isWithPhone { phase = .sent } }
 
-    /// The system dictation's words. Nothing dictated closes the screen with no draft.
-    mutating func dictated(_ words: String?) -> Bool {
-        guard let words = words?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return false }
-        draft = words
-        return true
-    }
-
-    /// A waiting note taken back to be changed, sent again or dropped.
-    mutating func takeBack(_ transcript: String, refusal: String?) {
-        draft = transcript
-        failure = refusal
-        phase = .editing
-    }
-}
-
-/// What a tap that asks for the note screen does. The mic button, the Action button and a widget's
-/// tap all come through one rule, so none of them decides from something the owner cannot see:
-/// whether the note screen is the one showing. Pure, so the phone's tests cover the Watch's.
-/// Whether a chat is marked plays no part: with none, the note screen still opens and takes the
-/// words, and the phone sends them to its most recently used chat.
-enum WatchNoteRequest: Equatable, Sendable {
-    /// Nothing changes, and nothing is asked for: the microphone is already open, or the note on
-    /// screen is with the phone and its answer is what the screen is for.
-    case nothing
-    /// The note screen comes back as it was, and dictates nothing. A back swipe took it while its
-    /// note was with the phone, or before the phone's refusal came: the note is still the owner's,
-    /// and a new one over it would lose it.
-    case showAgain
-    /// A new note, and the number of its ask for dictation.
-    case dictate(ask: Int)
-
-    /// `screenUp`: the note screen is the one showing, the last of the stack. Asked without it, a
-    /// note with the phone whose screen was swiped away could never be asked for again: the mic
-    /// button, the Action button and the widget would all do nothing until the app was killed.
-    static func resolve(note: WatchNoteFlow, screenUp: Bool,
-                        dictation: inout WatchDictationRequest) -> WatchNoteRequest {
-        if note.phase == .sending { return screenUp ? .nothing : .showAgain }
-        // A refusal that landed after the screen was taken waits with its words, as a held one does.
-        if note.failure != nil, !screenUp { return .showAgain }
-        guard let ask = dictation.ask() else { return .nothing }
-        return .dictate(ask: ask)
+    mutating func failed(_ reason: String, mayRetry: Bool) {
+        if isWithPhone { phase = .failed(reason, mayRetry: mayRetry) }
     }
 }

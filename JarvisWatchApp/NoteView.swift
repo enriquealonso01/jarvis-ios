@@ -1,156 +1,180 @@
 import Accessibility
 import SwiftUI
 
-/// A note's confirm screen. It opens on the system dictation, so the first thing that happens is
-/// the microphone; the words that come back are on screen to be changed before anything is sent,
-/// with the chat they go to. Send hands them to the phone, and the screen says how that went:
-/// sent, kept for a phone out of reach, or refused with the phone's reason and Send still live.
-/// Ask JARVIS sends the words by itself, and stops here only when they could not go.
-/// watchOS has no Speech framework, so JARVIS records nothing: only the words cross to the
-/// iPhone.
+/// The quick note: a recording, not a text. It is already recording when it shows; Send (the
+/// double tap's target) stops the clip and hands it to the iPhone, which transcribes it and opens
+/// a new chat, as its own Quick Voice does. The screen then says how that went and closes by
+/// itself. What cannot happen (no microphone, a phone that refused) is a line on it, never a
+/// blank screen. Nothing here takes text.
 ///
-/// A screen, not a list: the brand's obsidian (#070E14) under the words and the app's accent
-/// (Jarvis Cyan) on Send. Its sizes follow Dynamic Type, and the whole of it scrolls when the
-/// type is large. Nothing moves but what a change of state moves, and nothing at all under
-/// Reduce Motion. Sent and kept close on their own within a second, so VoiceOver is told each
-/// result as it shows.
+/// The brand's obsidian (#070E14) under the app's accent (Jarvis Cyan) on Send. Its sizes follow
+/// Dynamic Type, and the whole of it scrolls when the type is large. The recording look does not
+/// move, and nothing at all does under Reduce Motion. VoiceOver is told each result as it shows.
 struct NoteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var model: WatchModel { WatchModel.shared }
 
     /// The brand's dark foundation (#070E14), as the phone's `JarvisBrand.obsidian`.
     private let obsidian = Color(red: 0x07 / 255, green: 0x0E / 255, blue: 0x14 / 255)
 
     var body: some View {
-        @Bindable var model = WatchModel.shared
+        let flow = model.noteFlow
         ScrollView {
-            VStack(spacing: 10) {
-                switch model.noteFlow.phase {
-                case .editing:
-                    let hasWords = !model.noteFlow.trimmed.isEmpty
-                    destination(model.selectedSession)
-                    // The system's own input, dictation first. It needs no WatchKit controller,
-                    // so it is there whatever became of the automatic dictation.
-                    TextFieldLink(prompt: Text("Speak")) {
-                        Label("Speak", systemImage: "mic.fill").frame(maxWidth: .infinity)
-                    } onSubmit: { words in
-                        model.spoke(words)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.extraLarge)
-                    .tint(hasWords ? .gray : .accentColor)
-                    words($model.noteFlow.draft)
-                    if let reason = model.noteFlow.failure { refusal(reason) }
-                    if hasWords {
-                        Button { model.sendNote() } label: {
-                            Label("Send", systemImage: "arrow.up.fill").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.extraLarge)
-                        .handGestureShortcut(.primaryAction)
-                        .disabled(!model.noteFlow.canSend)
-                    }
-                    Button(role: .cancel) { model.cancelNote() } label: {
-                        Text("Cancel").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.extraLarge)
-                case .sending:
-                    destination(model.selectedSession)
-                    words($model.noteFlow.draft)
-                        .disabled(true)
-                        .opacity(0.6)
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Sending…")
-                    }
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
-                case .sent:
-                    settled("checkmark.circle.fill", Text("Sent."))
-                case .kept:
-                    settled("tray.and.arrow.up", Text("iPhone not in reach — kept, sending when it is."))
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 2)
-            .padding(.bottom, 8)
+            VStack(spacing: 10) { content(flow) }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 2)
+                .padding(.bottom, 8)
         }
         .background(obsidian.ignoresSafeArea())
-        .navigationTitle(Text(model.noteFlow.isAsk ? String(localized: "Ask JARVIS") : String(localized: "Voice note")))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.noteFlow.phase)
-        .onChange(of: model.noteFlow.phase) { _, phase in
-            announce(phase, failure: model.noteFlow.failure)
-        }
-        .onAppear { model.noteScreenAppeared() }
-        // A back swipe takes this screen without Cancel: the model has to hear of it, or a note
-        // with the phone is left with no screen to answer on.
+        .navigationTitle(Text(verbatim: title(flow.clip)))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: flow.phase)
+        .onChange(of: flow.phase) { _, phase in announce(phase, clip: flow.clip) }
+        // A back swipe takes this screen without Cancel: the model has to hear of it, or the
+        // microphone would stay open with nothing showing it.
         .onDisappear { model.noteScreenGone() }
-        // Already showing when the Action button or the widget asked again: appearing again is
-        // not what tells this screen, the ask's number is.
-        .onChange(of: model.noteRequest) { _, _ in model.noteScreenAppeared() }
     }
 
-    /// The chat the words go to: the marked one, or with none marked the phone's newest.
+    @ViewBuilder private func content(_ flow: WatchNoteFlow) -> some View {
+        switch flow.phase {
+        case .starting:
+            destination(flow.clip.session)
+            working(Text("Opening the microphone…"))
+            cancel
+        case .recording(let since):
+            destination(flow.clip.session)
+            recording(since: since)
+            send
+            cancel
+        case .stopped(let seconds):
+            destination(flow.clip.session)
+            VStack(spacing: 2) {
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond))
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                Text("Recording stopped.").font(.caption).foregroundStyle(.secondary)
+            }
+            send
+            cancel
+        case .blocked(let reason):
+            settled("mic.slash.fill", Text(verbatim: reason), tint: .yellow)
+            close
+        case .tooShort:
+            settled("exclamationmark.circle.fill", Text("Too short. Nothing was sent."), tint: .yellow)
+        case .sending:
+            destination(flow.clip.session)
+            working(Text("Sending…"))
+        case .queued:
+            settled("iphone.slash", Text("iPhone not in reach — it goes when it is."))
+        case .onItsWay:
+            settled("arrow.up.circle.fill", Text("On its way. iPhone will finish it."))
+        case .sent:
+            settled("checkmark.circle.fill", flow.clip.session == nil ? Text("Sent to a new chat.") : Text("Sent."))
+        case .failed(let reason, let mayRetry):
+            settled("exclamationmark.triangle.fill", Text(verbatim: reason), tint: .yellow)
+            if mayRetry { primary(Text("Try again")) }
+            close
+        }
+    }
+
+    private func title(_ clip: WatchClip) -> String {
+        if clip.isAsk { return String(localized: "Ask JARVIS") }
+        return clip.session == nil ? String(localized: "Voice note") : String(localized: "Reply")
+    }
+
+    /// Where the note goes: a new chat, or the chat it replies to.
     private func destination(_ session: WatchSession?) -> some View {
         Group {
             if let session {
                 Text("To") + Text(verbatim: ": " + session.title)
             } else {
-                Text("To") + Text(verbatim: ": ") + Text("newest chat")
+                Text("New chat")
             }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
         .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
     }
 
-    /// The words, in a box to change them in.
-    private func words(_ draft: Binding<String>) -> some View {
-        TextField("Your note", text: draft, axis: .vertical)
-            .lineLimit(3...8)
-            .textFieldStyle(.plain)
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.1)))
+    private func working(_ text: Text) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().frame(width: 24, height: 24)
+            text.font(.body.weight(.medium))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
     }
 
-    /// Why the phone did not send it, in the phone's words. The words stay, and Send is live.
-    private func refusal(_ reason: String) -> some View {
-        Label(reason, systemImage: "exclamationmark.triangle.fill")
-            .font(.caption)
-            .foregroundStyle(.yellow)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    /// The microphone is open: the red mark everything that records wears, and the time so far.
+    private func recording(since: Date) -> some View {
+        VStack(spacing: 2) {
+            Text(since, style: .timer)
+                .font(.title.weight(.semibold).monospacedDigit())
+                .multilineTextAlignment(.center)
+            HStack(spacing: 6) {
+                Image(systemName: "record.circle.fill")
+                Text("Recording")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.red)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
-    /// How a send went, said on its own: the screen closes by itself a moment later.
-    private func settled(_ symbol: String, _ text: Text) -> some View {
+    private var send: some View { primary(Text("Send")) }
+
+    /// The one big button, which the double tap presses too.
+    private func primary(_ title: Text) -> some View {
+        Button { model.sendNote() } label: {
+            Label { title } icon: { Image(systemName: "arrow.up") }.frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.extraLarge)
+        .handGestureShortcut(.primaryAction)
+    }
+
+    private var cancel: some View {
+        Button(role: .cancel) { model.closeNote() } label: {
+            Text("Cancel").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var close: some View {
+        Button { model.closeNote() } label: {
+            Text("Close").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    /// How it went, said on its own.
+    private func settled(_ symbol: String, _ text: Text, tint: Color = .accentColor) -> some View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.title2.weight(.semibold))
-                .foregroundStyle(.tint)
+                .foregroundStyle(tint)
             text
                 .font(.body.weight(.medium))
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 18)
+        .padding(.vertical, 14)
         .accessibilityElement(children: .combine)
     }
 
-    /// Tells VoiceOver what just happened: the results close before a swipe could find them,
-    /// and a refusal changes a screen that looks the same as it did.
-    private func announce(_ phase: WatchNotePhase, failure: String?) {
+    /// Tells VoiceOver what just happened: most results close before a swipe could find them.
+    private func announce(_ phase: WatchNotePhase, clip: WatchClip) {
+        let line: String
         switch phase {
-        case .sent: AccessibilityNotification.Announcement(String(localized: "Sent.")).post()
-        case .kept:
-            AccessibilityNotification.Announcement(String(localized: "iPhone not in reach — kept, sending when it is.")).post()
-        case .editing:
-            if let failure { AccessibilityNotification.Announcement(failure).post() }
-        case .sending: break
+        case .starting, .recording, .sending: return
+        case .stopped: line = String(localized: "Recording stopped.")
+        case .blocked(let reason), .failed(let reason, _): line = reason
+        case .tooShort: line = String(localized: "Too short. Nothing was sent.")
+        case .queued: line = String(localized: "iPhone not in reach — it goes when it is.")
+        case .onItsWay: line = String(localized: "On its way. iPhone will finish it.")
+        case .sent: line = clip.session == nil ? String(localized: "Sent to a new chat.") : String(localized: "Sent.")
         }
+        AccessibilityNotification.Announcement(line).post()
     }
 }

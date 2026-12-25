@@ -38,7 +38,9 @@ final class WatchWireTests: XCTestCase {
          .chat(WatchChat(sessionID: "tip", failure: "JARVIS could not be reached.")),
          .log(["12:00:01 app: launch build 126", "12:00:02 app: entry button=mic hasChat=no onCall=no"]),
          .voiceNote(WatchVoiceNote(id: "n-3", transcript: "ship it", session: nil, createdAt: Self.date)),
-         .voiceNoteResult(id: "n-3", outcome: .sent, session: session)]
+         .voiceNoteResult(id: "n-3", outcome: .sent, session: session),
+         .clipResult(WatchClipResult(id: "c-1", outcome: .sent, session: session, transcript: "ship it", isAsk: true)),
+         .clipResult(WatchClipResult(id: "c-1", outcome: .failed("JARVIS could not be reached."), mayRetry: true))]
     }
 
     func testEveryMessageSurvivesTheTripThroughWatchConnectivity() {
@@ -198,11 +200,8 @@ final class WatchWireTests: XCTestCase {
         XCTAssertEqual(outbox.unsent.map(\.id), ["n2"], "The next flush sends the rest, and leaves it for the owner")
         outbox.refuse(id: "gone", reason: "Late word about a note that left")
         XCTAssertEqual(outbox.refusals["gone"], nil, "A refusal names a note still waiting")
-        let taken = outbox.take(id: "n1")
-        XCTAssertEqual(taken?.note.transcript, "n1")
-        XCTAssertEqual(taken?.refusal, "JARVIS could not be reached.", "The owner who takes it back sees why")
-        XCTAssertEqual(outbox.notes.map(\.id), ["n2"])
-        XCTAssertTrue(outbox.refusals.isEmpty, "Taking a note back forgets its refusal")
+        outbox.retry(id: "n1")
+        XCTAssertEqual(outbox.unsent.map(\.id), ["n1", "n2"], "The owner tried again: it goes with the rest")
     }
 
     func testTheOutboxKeepsNotesOldestFirstAndRefusesWhenFull() {
@@ -244,6 +243,32 @@ final class WatchWireTests: XCTestCase {
         XCTAssertEqual(WatchMessage(dictionary: older), .voiceNoteResult(id: "n-3", outcome: .sent, session: nil))
         // A trace with nothing readable in it is an empty batch, not an unknown message.
         XCTAssertEqual(WatchMessage(dictionary: ["type": "log"]), .log([]))
+    }
+
+    // MARK: Recorded notes
+
+    func testAClipsMetadataSaysWhatTheNoteIsAndSurvivesTheTrip() {
+        for clip in [WatchClip(id: "c-1", recordedAt: Self.date, isAsk: true),
+                     WatchClip(id: "c-2", recordedAt: Self.date, session: session)] {
+            XCTAssertTrue(PropertyListSerialization.propertyList(clip.metadata, isValidFor: .binary),
+                          "WatchConnectivity takes a property list alone")
+            XCTAssertEqual(WatchClip(metadata: clip.metadata, fileName: "x.m4a"), clip)
+        }
+    }
+
+    func testAClipWhoseMetadataCannotBeReadIsStillANoteForANewChat() {
+        let bare = WatchClip(metadata: ["id": "c-9", "colour": "cyan"], fileName: "x.m4a")
+        XCTAssertEqual(bare.id, "c-9")
+        XCTAssertFalse(bare.isAsk)
+        XCTAssertNil(bare.session)
+        XCTAssertEqual(WatchClip(metadata: nil, fileName: "c-7.m4a").id, "c-7", "The file is named by the clip's id")
+        XCTAssertEqual(WatchClip(metadata: ["id": 7], fileName: "c-8.m4a").id, "c-8")
+    }
+
+    func testAClipResultFromAnotherBuildReadsWithWhatItSays() {
+        let older: [String: Any] = ["type": "clipResult", "clip": ["id": "c-1", "outcome": ["outcome": "sent"], "colour": "cyan"]]
+        XCTAssertEqual(WatchMessage(dictionary: older), .clipResult(WatchClipResult(id: "c-1", outcome: .sent)))
+        XCTAssertNil(WatchMessage(dictionary: ["type": "clipResult", "clip": ["id": "c-1"]]), "No outcome is no verdict")
     }
 
     func testAPhoneWithNoCallEndsOnlyACallTheWatchWasOn() {

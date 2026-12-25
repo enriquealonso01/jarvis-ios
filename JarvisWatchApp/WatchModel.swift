@@ -32,8 +32,16 @@ final class WatchModel {
     /// At most this many arrivals are told at once, newest first: the first snapshot after an
     /// install can carry a whole backlog.
     static let announceLimit = 3
-    /// How long the note screen says how its send went before it closes on its own.
-    static let noteSettlesFor: Duration = .seconds(1)
+    /// How long the note screen says a note went before it closes on its own.
+    static let sentShowsFor: Duration = .seconds(1.2)
+    /// And how long it says anything longer than that, which takes reading.
+    static let lineShowsFor: Duration = .seconds(3)
+    /// How long the note screen waits for the phone's word before it leaves the note to it: the
+    /// phone transcribes the clip, asks which Bot owns it and opens the chat meanwhile.
+    static let phonePatience: Duration = .seconds(60)
+    /// How often opening the microphone is tried: a cold launch from the Action button can ask
+    /// a moment before the system lets the app record.
+    static let startTries = 4
 
     private static let selectedKey = "watch.selectedSession"
     private static let tokenKey = "watch.pushToken"
@@ -56,17 +64,25 @@ final class WatchModel {
     /// a tick says hello again instead of only asking for the snapshot.
     @ObservationIgnored private var acknowledgedToken: String?
     @ObservationIgnored private var categories: [String: UNNotificationCategory] = [:]
-    @ObservationIgnored private var dictation = WatchDictationRequest()
-    @ObservationIgnored private var dictationTask: Task<Void, Never>?
+    @ObservationIgnored private let clipsURL: URL
+    /// What a note records with. The smoke puts a stand-in here.
+    @ObservationIgnored var makeRecorder: @MainActor () -> any WatchNoteRecording = { WatchRecorder() }
+    /// The recorder of the note on screen, while its microphone is open or opening.
+    @ObservationIgnored private var recorder: (any WatchNoteRecording)?
+    @ObservationIgnored private var recordingTask: Task<Void, Never>?
+    /// Closes the note screen, or stops waiting for the phone, after a while.
     @ObservationIgnored private var settlingTask: Task<Void, Never>?
+    /// Clips the phone said were sent: its word can come twice (at once, and by the queue).
+    @ObservationIgnored private var sentClips: Set<String> = []
+    /// The app is showing, which the microphone needs to open.
+    @ObservationIgnored private var isInFront = false
+    @ObservationIgnored private var isSendingHeldNotes = false
     /// Reads the marked chat on a cadence while its screen shows.
     @ObservationIgnored private var chatLoop: Task<Void, Never>?
     /// What the Smart Stack widget was last told, so an unchanged count costs WidgetKit no reload.
     @ObservationIgnored private var widgetStatus: WatchWidgetStatus?
     /// The last snapshot as the trace told it, so a poll that changed nothing writes no line.
     @ObservationIgnored private var lastSnapshotSummary: String?
-    /// The trace has told the first dictation try without a controller.
-    @ObservationIgnored private var toldNoController = false
 
     /// The chats a note can go to, the most recently used first.
     private(set) var sessions: [WatchSession] = []
@@ -80,9 +96,10 @@ final class WatchModel {
     private(set) var isReachable = false
     private(set) var store = WatchRequestsStore()
     private(set) var outbox = WatchVoiceNoteOutbox()
-    /// The chat a voice note goes to: the one the home list marks. Kept across launches, so a
-    /// note opened cold (the Action button, a widget's tap) knows where it goes before the
-    /// phone's first snapshot says.
+    /// Recorded notes the system still holds for the iPhone.
+    private(set) var clipsWaiting = 0
+    /// The chat Home marks: what its card, the widget and Last reply show. Kept across launches,
+    /// so a chat opened cold is there before the phone's first snapshot says.
     private(set) var selectedSession: WatchSession?
     var selectedSessionID: String? { selectedSession?.id }
     /// The Watch's PushKit token, once APNs gave one.
@@ -104,12 +121,8 @@ final class WatchModel {
     let speaker = WatchSpeaker()
     /// "Read answers aloud": what Ask JARVIS brings back is spoken by itself. On by default.
     private(set) var readsAnswersAloud: Bool
-    /// The note on its confirm screen: its words, and what became of a send.
-    var noteFlow = WatchNoteFlow()
-    /// The number of the latest ask for the note screen (`openNote`). The screen watches it: a
-    /// request that comes while it already shows does not make it appear again, so nothing else
-    /// tells it to dictate.
-    private(set) var noteRequest = 0
+    /// The note on the note screen: its clip, and what became of it.
+    private(set) var noteFlow = WatchNoteFlow()
     /// One line about what became of the last call or answer that did not go as hoped.
     var notice: String?
     /// "Sleep-aware JARVIS" is on: each morning the Watch reads last night's sleep. Off by
@@ -130,6 +143,8 @@ final class WatchModel {
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         storeURL = support.appendingPathComponent("watch-requests.json")
         outboxURL = support.appendingPathComponent("watch-outbox.json")
+        clipsURL = support.appendingPathComponent("clips", isDirectory: true)
+        try? FileManager.default.createDirectory(at: clipsURL, withIntermediateDirectories: true)
         store = WatchRequestsStore.load(from: storeURL) ?? WatchRequestsStore()
         outbox = WatchVoiceNoteOutbox.load(from: outboxURL) ?? WatchVoiceNoteOutbox()
         selectedSession = defaults.data(forKey: Self.selectedKey).flatMap { try? JSONDecoder().decode(WatchSession.self, from: $0) }
@@ -155,14 +170,17 @@ final class WatchModel {
         let info = Bundle.main.infoDictionary ?? [:]
         WatchTrace.log("launch build \(info["CFBundleVersion"] as? String ?? "?") (\(info["CFBundleShortVersionString"] as? String ?? "?")) "
                        + "watchOS \(WKInterfaceDevice.current().systemVersion), marked chat \(selectedSession == nil ? "none" : "yes"), "
-                       + "notes waiting \(outbox.notes.count)")
+                       + "replies waiting \(outbox.notes.count)")
+        clearOldClips()
         link.onActivated = { [weak self] in
             guard let self else { return }
             self.linkReady = true
+            self.countWaitingClips()
             WatchTrace.log("link activated=\(Self.yesNo(self.link.isActivated)) reachable=\(Self.yesNo(self.link.isReachable))")
             WatchTrace.flush()
         }
         link.onMessage = { [weak self] message in self?.receive(message) }
+        link.onClipTransferred = { [weak self] id, failure in self?.transferEnded(id, failure: failure) }
         link.onReachability = { [weak self] reachable in self?.reachabilityChanged(reachable) }
         link.activate()
         WatchTrace.connect { [weak self] lines in self?.link.post(.log(lines)) ?? false }
@@ -199,6 +217,7 @@ final class WatchModel {
     /// chat is read along with it, for Home's card and the widget; its own screen reads faster.
     func becameActive() {
         WatchTrace.log("active")
+        isInFront = true
         if stack.last == .chat { startChatLoop() }
         guard poll == nil else { return }
         poll = Task { [weak self] in
@@ -212,7 +231,9 @@ final class WatchModel {
         }
     }
 
+    /// A note being recorded goes on: the wrist comes down while its owner talks.
     func wentBackground() {
+        isInFront = false
         poll?.cancel()
         poll = nil
         chatLoop?.cancel()
@@ -296,6 +317,7 @@ final class WatchModel {
                 saveReadiness()
             }
         case .chat(let chat): take(chat)
+        case .clipResult(let result): clipAnswered(result)
         case .hello, .fetch, .voiceNote, .answer, .call, .readiness, .readChat, .log: break
         }
     }
@@ -308,8 +330,10 @@ final class WatchModel {
         if !(snapshot.signedIn && snapshot.sessions.isEmpty && !sessions.isEmpty) { sessions = snapshot.sessions }
         // The marked chat stays marked, with the phone's newer title; one that is gone makes
         // room for the first on the list. Not while it is on screen, where a reply tapped would go
-        // to a chat the owner is not reading, nor when the phone could not read the list at all.
-        let keepsMark = stack.last == .chat || (signedIn && sessions.isEmpty)
+        // to a chat the owner is not reading, nor when the phone could not read the list at all,
+        // nor while its answer is awaited: a chat just opened may not be on the list yet.
+        let awaited = answerWait.map { $0.sessionID == selectedSessionID } ?? false
+        let keepsMark = stack.last == .chat || awaited || (signedIn && sessions.isEmpty)
         let marked = sessions.first { $0.id == selectedSessionID } ?? (keepsMark ? selectedSession : sessions.first)
         if marked != selectedSession { select(marked, quietly: true) }
         let summary = "snapshot signedIn=\(Self.yesNo(signedIn)) chats=\(sessions.count) requests=\(snapshot.requests.count) "
@@ -349,7 +373,7 @@ final class WatchModel {
     /// Tells the Smart Stack widget what waits, and JARVIS's last line in the marked chat: they go
     /// into the App Group's defaults it reads, and WidgetKit is asked to reload it on a change.
     private func publishWidgetStatus() {
-        let status = WatchWidgetStatus(requests: store.requests.count, notesWaiting: outbox.notes.count,
+        let status = WatchWidgetStatus(requests: store.requests.count, notesWaiting: notesWaiting,
                                        chatTitle: selectedSession?.title ?? "", lastLine: chat?.lastLine ?? "")
         guard status != widgetStatus else { return }
         widgetStatus = status
@@ -370,10 +394,9 @@ final class WatchModel {
     // MARK: Entry points
 
     /// Where a tap from outside the app lands: the Smart Stack widget's, the Action button's, a
-    /// control's, Siri's or a Shortcut's (`WatchEntry`). None ends in nothing: with no chat marked
-    /// the note screen still opens (the phone picks its newest chat), a chat that is not there
-    /// is said on Home, and while a JARVIS call holds the wrist Home says that nothing opens
-    /// under it. The tap is not kept for after the call. `source` is for the trace.
+    /// control's, Siri's or a Shortcut's (`WatchEntry`). None ends in nothing: a note and Ask JARVIS
+    /// record for a new chat, a chat that is not there is said on Home, and while a JARVIS call
+    /// holds the wrist Home says that nothing opens under it. The tap is not kept for after the call. `source` is for the trace.
     func open(_ target: WatchDeepLink?, from source: String) {
         guard let target else {
             WatchTrace.log("entry \(source): link not understood")
@@ -397,17 +420,28 @@ final class WatchModel {
         }
     }
 
-    /// Home's mic and Ask JARVIS buttons. They open the note screen with or without a marked
-    /// chat, and under a call the iPhone is on, as they always did.
+    /// Home's mic and Ask JARVIS buttons: a recording for a new chat, also under a call the iPhone
+    /// is on.
     func tapMic(asking: Bool = false) {
         WatchTrace.log("entry button=\(asking ? "ask" : "mic") hasChat=\(Self.yesNo(selectedSession != nil)) "
                        + "onCall=\(Self.yesNo(WatchCallCenter.shared.tracked != nil))")
         openNote(asking: asking)
     }
 
+    /// The chat screen's microphone: a recording for that chat.
+    func tapReply() {
+        WatchTrace.log("entry button=reply hasChat=\(Self.yesNo(selectedSession != nil))")
+        guard let session = selectedSession else {
+            notice = String(localized: "No chat to open yet — open JARVIS on iPhone.")
+            stack = []
+            return
+        }
+        openNote(replyingTo: session)
+    }
+
     // MARK: Voice notes
 
-    /// Marks the chat a note goes to, and keeps it for the next launch.
+    /// Marks a chat, and keeps it for the next launch.
     func select(_ session: WatchSession?, quietly: Bool = false) {
         if session?.id != selectedSessionID { forgetChat() }
         selectedSession = session
@@ -417,233 +451,282 @@ final class WatchModel {
         if !quietly { WKInterfaceDevice.current().play(.click) }
     }
 
-    /// Opens the note screen for a tap that asks for one: the mic button, the Action button, a
-    /// widget's tap. `WatchNoteRequest` says what the tap does with the note already on the flow,
-    /// which depends on whether the screen is the one showing. `asking` is Ask JARVIS: the words go
-    /// as soon as they are spoken. With no chat marked the screen opens all the same: the note
-    /// names none, and the phone sends it to its most recently used chat.
-    func openNote(asking: Bool = false) {
-        switch WatchNoteRequest.resolve(note: noteFlow, screenUp: stack.last == .note, dictation: &dictation) {
-        case .nothing:
-            WatchTrace.log("note screen already busy: nothing new")
-        case .showAgain:
-            WatchTrace.log("note screen shown again")
-            pushNoteScreen()
-        case .dictate(let ask):
-            WatchTrace.log("note screen: \(asking ? "ask" : "note") #\(ask)")
-            speaker.stop()
-            WKInterfaceDevice.current().play(.start)
-            noteFlow = WatchNoteFlow()
-            noteFlow.isAsk = asking
-            noteRequest = ask
-            toldNoController = false
-            pushNoteScreen()
+    /// Opens the note screen, which records at once: for a new chat, or for `session` when it is a
+    /// reply. `asking` is Ask JARVIS: the new chat then opens here, and its answer is read aloud. A
+    /// note still being recorded on the screen stays; one already handed over needs no screen.
+    private func openNote(asking: Bool = false, replyingTo session: WatchSession? = nil) {
+        guard noteFlow.takesNewNote(screenUp: stack.last == .note) else {
+            WatchTrace.log("note screen already recording: nothing new")
+            return
         }
-    }
-
-    /// Takes a waiting note back into the note screen, where it can be changed, sent again or
-    /// dropped. Nothing is dictated over it.
-    func editHeldNote(_ id: String) {
-        guard let taken = outbox.take(id: id) else { return }
-        persistOutbox()
-        WKInterfaceDevice.current().play(.click)
-        noteFlow.takeBack(taken.note.transcript, refusal: taken.refusal)
-        pushNoteScreen()
-    }
-
-    private func pushNoteScreen() {
+        dropUnsentClip()
         settlingTask?.cancel()
-        settlingTask = nil
-        stack.removeAll { $0 == .note }
-        stack.append(.note)
+        speaker.stop()
+        noteFlow = WatchNoteFlow(clip: WatchClip(isAsk: asking, session: session))
+        WatchTrace.log("note screen \(Self.short(noteFlow.clip.id)): \(asking ? "ask" : "note") for \(session == nil ? "a new chat" : "its chat")")
+        if session == nil { stack = [.note] } else if stack.last != .note { stack.append(.note) }
+        startRecording()
     }
 
-    /// The note screen is up, or was asked for again while up: its dictation is presented now,
-    /// or as soon as there is an interface controller to present from. A cold launch (the
-    /// Action button, a widget's tap) has none for a moment, so the try is repeated on later
-    /// turns of the main run loop, and the screen asks again whenever it appears. The tap is
-    /// never dropped.
-    func noteScreenAppeared() {
-        guard dictation.isPending else { return }
+    /// An id as the trace and the phone's log tell it.
+    private static func short(_ id: String) -> String { String(id.prefix(8)) }
+
+    private func clipURL(_ id: String) -> URL { clipsURL.appendingPathComponent(id + ".m4a") }
+
+    private func startRecording() {
+        let id = noteFlow.clip.id
+        let recorder = makeRecorder()
+        self.recorder = recorder
+        recorder.onEnded = { [weak self] in self?.recordingEnded(id) }
+        recordingTask = Task { [weak self] in
+            guard let self else { return }
+            guard await recorder.requestPermission() else {
+                couldNotRecord(id, why: "microphone access is off",
+                               saying: String(localized: "The microphone is off for JARVIS. Turn it on in Watch Settings, Privacy & Security, Microphone."))
+                return
+            }
+            // The Action button launches the app: nothing records before it is in front.
+            for _ in 0..<50 where !isInFront && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            var why = ""
+            for attempt in 1...Self.startTries {
+                guard !Task.isCancelled, noteFlow.clip.id == id else { return }
+                do {
+                    try recorder.start(writingTo: clipURL(id))
+                    noteFlow.started(at: Date())
+                    WatchTrace.log("recording started \(Self.short(id)) try=\(attempt)")
+                    WKInterfaceDevice.current().play(.start)
+                    return
+                } catch {
+                    why = Self.errorKind(error)
+                    if attempt < Self.startTries { try? await Task.sleep(for: .milliseconds(400)) }
+                }
+            }
+            couldNotRecord(id, why: why, saying: String(localized: "Recording could not start."))
+        }
+    }
+
+    private func couldNotRecord(_ id: String, why: String, saying reason: String) {
+        guard !Task.isCancelled, noteFlow.clip.id == id else { return }
+        WatchTrace.log("recording could not start \(Self.short(id)): \(why)")
+        recorder = nil
+        removeClip(id)
+        noteFlow.couldNotStart(reason)
+        WKInterfaceDevice.current().play(.failure)
+    }
+
+    /// The recorder stopped by itself: the clip waits on screen for Send.
+    private func recordingEnded(_ id: String) {
+        guard noteFlow.clip.id == id, recorder != nil else { return }
+        WatchTrace.log("recording ended by itself \(Self.short(id))")
+        stopRecording()
+        if noteFlow.phase != .tooShort { WKInterfaceDevice.current().play(.stop) }
+    }
+
+    /// Closes the clip. One that is no note (a slip, or nothing in it) is dropped, and said.
+    private func stopRecording() {
+        guard let recorder, case .recording = noteFlow.phase else { return }
+        self.recorder = nil
+        let id = noteFlow.clip.id
+        let seconds = recorder.stop()
+        let size = try? FileManager.default.attributesOfItem(atPath: clipURL(id).path)[.size] as? Int
+        let bytes = size ?? 0
+        WatchTrace.log("recording stopped \(Self.short(id)): \(String(format: "%.1f", seconds)) s, \(bytes) bytes")
+        noteFlow.stopped(seconds: seconds, bytes: bytes, nothingRecorded: String(localized: "Nothing was recorded."))
+        if case .stopped = noteFlow.phase { return }
+        removeClip(id)
+        WKInterfaceDevice.current().play(.failure)
+        if noteFlow.phase == .tooShort {
+            WatchTrace.log("too short \(Self.short(id)): dropped")
+            closeNoteScreen(after: Self.lineShowsFor)
+        }
+    }
+
+    /// Send, and Try again: stops the recording and hands the clip to the system, which delivers
+    /// it to the iPhone app even when that is not running, and even after this one closed. With
+    /// the phone out of reach it waits, and the screen says so.
+    func sendNote() {
+        stopRecording()
+        guard noteFlow.send() else { return }
+        let clip = noteFlow.clip
+        settlingTask?.cancel()
+        Task {
+            await link.whenActivated()
+            guard handOver(clip) else {
+                WatchTrace.log("transfer refused \(Self.short(clip.id)): no link to the iPhone")
+                if noteFlow.clip.id == clip.id {
+                    noteFlow.failed(String(localized: "The note did not reach the iPhone."), mayRetry: true)
+                }
+                WKInterfaceDevice.current().play(.failure)
+                return
+            }
+            countWaitingClips()
+            WatchTrace.log("transfer queued \(Self.short(clip.id)) \(clip.isAsk ? "ask" : "note") "
+                           + "to=\(clip.session == nil ? "new chat" : "its chat") reachable=\(Self.yesNo(isReachable))")
+            guard noteFlow.clip.id == clip.id, noteFlow.phase == .sending else { return }
+            guard isReachable else {
+                noteFlow.queued()
+                WKInterfaceDevice.current().play(.notification)
+                closeNoteScreen(after: Self.lineShowsFor)
+                return
+            }
+            waitForThePhone(clip.id)
+        }
+    }
+
+    private func handOver(_ clip: WatchClip) -> Bool {
         #if DEBUG
-        // A smoke run that wants to see the note screen itself, not the system input over it.
-        if WatchSmoke.steps.contains("nodictate") {
-            WatchTrace.log("smoke: automatic dictation skipped")
-            return
-        }
+        if smokeInReach { return true }
         #endif
-        dictate()
+        return link.transfer(clip, file: clipURL(clip.id))
     }
 
-    private func dictate() {
-        dictationTask?.cancel()
-        dictationTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self, await self.dictationTry() else { return }
-            }
+    /// The phone has the clip and is on it. Without a word for a while the screen says so and
+    /// closes: the answer, whenever it comes, still counts (`clipAnswered`).
+    private func waitForThePhone(_ id: String) {
+        settlingTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.phonePatience)
+            guard !Task.isCancelled, let self, noteFlow.clip.id == id, noteFlow.phase == .sending else { return }
+            WatchTrace.log("no answer yet \(Self.short(id)): left to the iPhone")
+            noteFlow.unanswered()
+            closeNoteScreen(after: Self.lineShowsFor)
         }
     }
 
-    /// One try at presenting the dictation. True to try again: there was no interface controller
-    /// yet, and the tries are not spent.
-    private func dictationTry() async -> Bool {
-        let controller = WKApplication.shared().visibleInterfaceController
-        if controller == nil, !toldNoController {
-            toldNoController = true
-            WatchTrace.log("dictation: visibleInterfaceController nil, trying again")
-        }
-        guard dictation.takeTurn(hasController: controller != nil) else {
-            guard dictation.shouldKeepTrying else {
-                if dictation.isPending { WatchTrace.log("dictation: no controller after \(dictation.turns) tries, Speak button only") }
-                return false
-            }
-            try? await Task.sleep(for: .milliseconds(50))
-            return true
-        }
-        WatchTrace.log("dictation: controller found, presented")
-        // No suggestions: the controller opens on the microphone, not on a list to pick from.
-        controller?.presentTextInputController(withSuggestions: nil, allowedInputMode: .plain) { [weak self] results in
-            Task { @MainActor in self?.dictated(results?.first as? String) }
-        }
-        return false
-    }
-
-    /// The system dictation's words. Nothing dictated, or its own cancel, closes the screen with
-    /// no draft. Ask JARVIS sends them at once.
-    private func dictated(_ words: String?) {
-        dictation.answered()
-        guard noteFlow.dictated(words) else {
-            WatchTrace.log("dictation cancelled")
-            closeNote()
+    /// The system delivered a clip, or gave up on it.
+    private func transferEnded(_ id: String, failure: String?) {
+        countWaitingClips()
+        guard let failure else {
+            WatchTrace.log("transfer delivered \(Self.short(id))")
             return
         }
-        WatchTrace.log("dictation gave \(Self.wordCount(noteFlow.draft)) words")
-        if noteFlow.isAsk { sendNote() }
+        WatchTrace.log("transfer failed \(Self.short(id)): \(failure)")
+        clipFailed(id, reason: String(localized: "The note did not reach the iPhone."), mayRetry: true)
     }
 
-    /// The note screen's Speak button (`TextFieldLink`): the system's own input, dictation first,
-    /// which needs no WatchKit controller. Its cancel leaves the screen as it was. Ask JARVIS
-    /// sends the words at once, as after the automatic dictation.
-    func spoke(_ words: String) {
-        guard noteFlow.phase == .editing else { return }
-        guard noteFlow.dictated(words) else {
-            WatchTrace.log("speak button gave nothing")
+    /// What the phone did with a clip. A sent Ask opens its new chat here, and its answer is read
+    /// aloud; a sent reply is waited for in its chat; a sent note closes, its chat being the
+    /// iPhone's to show.
+    private func clipAnswered(_ result: WatchClipResult) {
+        guard !sentClips.contains(result.id) else { return }
+        guard case .sent = result.outcome else {
+            guard case .failed(let reason) = result.outcome else { return }
+            WatchTrace.log("result \(Self.short(result.id)): not sent, may retry=\(Self.yesNo(result.mayRetry))")
+            clipFailed(result.id, reason: reason, mayRetry: result.mayRetry)
             return
         }
-        WatchTrace.log("speak button gave \(Self.wordCount(noteFlow.draft)) words")
-        if noteFlow.isAsk { sendNote() }
+        sentClips.insert(result.id)
+        removeClip(result.id)
+        WatchTrace.log("result \(Self.short(result.id)): sent, chat=\(Self.yesNo(result.session != nil)) words=\(Self.wordCount(result.transcript))")
+        WKInterfaceDevice.current().play(.success)
+        let isOnScreen = stack.last == .note && noteFlow.clip.id == result.id
+        if noteFlow.clip.id == result.id { noteFlow.sent() }
+        var opensChat = false
+        if let session = result.session {
+            if result.isAsk, isOnScreen || stack.isEmpty {
+                select(session, quietly: true)
+                opensChat = true
+            }
+            // A reply's chat is the marked one; a plain note's new chat is not, and is not waited for.
+            waitForAnswer(sent: result.transcript, in: session.id, readsAloud: result.isAsk && readsAnswersAloud)
+        }
+        if isOnScreen { closeNoteScreen(after: Self.sentShowsFor, openingChat: opensChat) }
+        else if opensChat { stack = [.chat] }
+        Task { await fetch() }
+    }
+
+    /// A clip that did not become a message: its screen says why, with Try again when that is
+    /// safe; a screen that is gone leaves it to Home.
+    private func clipFailed(_ id: String, reason: String, mayRetry: Bool) {
+        // Said already, and Try again may still want the clip.
+        if stack.last == .note, noteFlow.clip.id == id, case .failed = noteFlow.phase { return }
+        WKInterfaceDevice.current().play(.failure)
+        if stack.last == .note, noteFlow.clip.id == id, noteFlow.isWithPhone {
+            settlingTask?.cancel()
+            noteFlow.failed(reason, mayRetry: mayRetry)
+            if !mayRetry { removeClip(id) }
+        } else {
+            removeClip(id)
+            notice = reason
+        }
+    }
+
+    /// The note screen closes on its own, onto the chat an Ask opened or whatever was under it.
+    private func closeNoteScreen(after delay: Duration, openingChat: Bool = false) {
+        settlingTask?.cancel()
+        let id = noteFlow.clip.id
+        var delay = delay
+        #if DEBUG
+        if smokeHoldsResults { delay = .seconds(60) }
+        #endif
+        settlingTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, noteFlow.clip.id == id, stack.last == .note else { return }
+            var next = stack
+            next.removeLast()
+            if openingChat, next.last != .chat { next.append(.chat) }
+            stack = next
+        }
+    }
+
+    /// Cancel and Close: nothing more is sent, and whatever was under the screen is back.
+    func closeNote() {
+        if noteFlow.isCapturing { WatchTrace.log("note cancelled \(Self.short(noteFlow.clip.id))") }
+        settlingTask?.cancel()
+        dropUnsentClip()
+        if stack.last == .note { stack.removeLast() }
+    }
+
+    /// The note screen went. A back swipe is Cancel for a note not sent yet; one already handed
+    /// over goes on without it. A JARVIS call that covers the screen ends the recording, and its
+    /// clip waits there for Send.
+    func noteScreenGone() {
+        if stack.last != .note {
+            if noteFlow.isCapturing, recorder != nil { WatchTrace.log("note screen left: recording dropped") }
+            dropUnsentClip()
+        } else if WatchCallCenter.shared.tracked?.adopted == false {
+            recordingEnded(noteFlow.clip.id)
+        }
+    }
+
+    /// Lets go of a clip nothing will send: the microphone closes and the file goes.
+    private func dropUnsentClip() {
+        recordingTask?.cancel()
+        recordingTask = nil
+        if let recorder {
+            self.recorder = nil
+            _ = recorder.stop()
+        }
+        switch noteFlow.phase {
+        case .starting, .recording, .stopped, .blocked, .tooShort, .failed: removeClip(noteFlow.clip.id)
+        case .sending, .queued, .onItsWay, .sent: break
+        }
+    }
+
+    private func removeClip(_ id: String) { try? FileManager.default.removeItem(at: clipURL(id)) }
+
+    /// A clip stays until the phone answered for it. One nothing answered for in two weeks goes.
+    private func clearOldClips() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: clipsURL, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        for file in files {
+            let made = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if Date().timeIntervalSince(made) > 14 * 86_400 { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    /// Everything waiting for the iPhone: recorded notes, and quick replies.
+    var notesWaiting: Int { outbox.notes.count + clipsWaiting }
+
+    private func countWaitingClips() {
+        clipsWaiting = link.clipsWaiting
+        publishWidgetStatus()
     }
 
     static func wordCount(_ text: String) -> Int { text.split(whereSeparator: \.isWhitespace).count }
 
-    /// Sends the note through the phone. A phone out of reach keeps it; otherwise the screen
-    /// stays until the phone said the server took it.
-    func sendNote() {
-        guard noteFlow.send() else { return }
-        // No chat marked: the note names none, and the phone picks its most recently used.
-        let note = WatchVoiceNote(transcript: noteFlow.trimmed, session: selectedSession)
-        let isAsk = noteFlow.isAsk
-        WatchTrace.log("send \(isAsk ? "ask" : "note") words=\(Self.wordCount(note.transcript)) "
-                       + "to=\(note.session == nil ? "newest" : "marked") reachable=\(Self.yesNo(isReachable))")
-        guard isReachable else {
-            keep(note)
-            return
-        }
-        Task {
-            do {
-                let reply: WatchMessage? = try await link.send(.voiceNote(note))
-                let (outcome, chosen) = Self.sentResult(reply)
-                settled(note, isAsk: isAsk, with: outcome, chosen: chosen)
-            } catch {
-                WatchTrace.log("send failed: \(Self.errorKind(error)), keeping it")
-                keep(note)
-            }
-        }
-    }
+    // MARK: Text that waited
 
-    /// Cancel on the note screen: the draft is dropped and the list is back.
-    func cancelNote() { closeNote() }
-
-    /// What the phone said about the note on its confirm screen. One that went opens its chat,
-    /// where the answer will show.
-    /// `chosen` is the chat the phone picked for a note that named none: it becomes the marked
-    /// chat when none is, so the answer shows where the owner will look.
-    private func settled(_ note: WatchVoiceNote, isAsk: Bool, with outcome: WatchSendOutcome, chosen: WatchSession?) {
-        switch outcome {
-        case .sent:
-            WatchTrace.log("send: sent\(chosen == nil ? "" : " to the phone's newest chat")")
-            if selectedSession == nil, let chosen { select(chosen, quietly: true) }
-            let sessionID = note.session?.id ?? chosen?.id
-            noteFlow.sent()
-            WKInterfaceDevice.current().play(.success)
-            if let sessionID { waitForAnswer(sent: note.transcript, in: sessionID, readsAloud: isAsk && readsAnswersAloud) }
-            settleThenClose(showingChat: sessionID != nil && sessionID == selectedSessionID)
-        case .failed(let reason):
-            WatchTrace.log("send: refused by the phone")
-            // The words stay, with the phone's reason, to be changed and sent again.
-            noteFlow.refused(reason)
-            WKInterfaceDevice.current().play(.failure)
-            // A screen swiped away kept this flow for the answer to land on; with nothing showing
-            // the refusal, home says it, as it does for a refused note from the outbox.
-            if stack.last != .note { notice = reason }
-        }
-    }
-
-    /// How the send went stays on screen a moment, then the screen closes on its own, onto the
-    /// chat it went to or whatever was under it.
-    private func settleThenClose(showingChat: Bool = false) {
-        dictationTask?.cancel()
-        settlingTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.noteSettlesFor)
-            guard !Task.isCancelled, let self else { return }
-            let isUp = self.stack.last == .note
-            self.closeNote()
-            if showingChat, isUp, self.stack.last != .chat { self.stack.append(.chat) }
-        }
-    }
-
-    private func closeNote() {
-        dictationTask?.cancel()
-        settlingTask?.cancel()
-        dictation = WatchDictationRequest()
-        if stack.last == .note { stack.removeLast() }
-        noteFlow = WatchNoteFlow()
-    }
-
-    /// The note screen is no longer the stack's last, which a back swipe does without `closeNote`:
-    /// a note with the phone keeps its flow, for the phone's answer to land on and for the next
-    /// ask to show it again (`WatchNoteRequest.showAgain`); anything else closes as Cancel closes
-    /// it. A call covering the stack is not this: the screen is still the stack's last, and is
-    /// back when the call ends.
-    func noteScreenGone() {
-        guard stack.last != .note else { return }
-        guard noteFlow.phase == .sending else {
-            closeNote()
-            return
-        }
-        // Kept for its answer. Nothing of dictation is kept with it.
-        dictationTask?.cancel()
-        dictation = WatchDictationRequest()
-    }
-
-    /// The phone is out of reach: the note waits here, and leaves when the phone is back.
-    private func keep(_ note: WatchVoiceNote) {
-        guard outbox.enqueue(note) else {
-            WatchTrace.log("send: iPhone not in reach and the outbox is full")
-            // A full outbox refuses the note, which stays on screen with that said.
-            noteFlow.refused(String(localized: "iPhone not in reach — too many notes are waiting."))
-            WKInterfaceDevice.current().play(.failure)
-            return
-        }
-        persistOutbox()
-        WatchTrace.log("send: iPhone not in reach, kept (\(outbox.notes.count) waiting)")
-        noteFlow.kept()
-        WKInterfaceDevice.current().play(.notification)
-        settleThenClose()
-    }
-
-    /// What the phone said about a note the Watch wrote down. A refusal keeps the note where it
-    /// waited, with the phone's sentence on it, until the owner takes it back or drops it.
+    /// What the phone said about a quick reply (or a text note an older build kept) that waited. A
+    /// refusal keeps it, with the phone's sentence on it, until the owner tries again or drops it.
     private func flushed(id: String, outcome: WatchSendOutcome) {
         guard case .failed(let reason) = outcome else {
             outbox.remove(id: id)
@@ -656,17 +739,39 @@ final class WatchModel {
         WKInterfaceDevice.current().play(.failure)
     }
 
+    /// Sends what waits, now, the refused one the owner tapped included.
+    func retryHeldNote(_ id: String) {
+        outbox.retry(id: id)
+        persistOutbox()
+        WKInterfaceDevice.current().play(.click)
+        guard isReachable else {
+            notice = String(localized: "iPhone not in reach — kept, sending when it is.")
+            return
+        }
+        Task { await sendHeldNotes() }
+    }
+
+    func dropHeldNote(_ id: String) {
+        outbox.remove(id: id)
+        persistOutbox()
+        WKInterfaceDevice.current().play(.click)
+    }
+
+    /// One pass at a time: two would send the same words twice.
     private func sendHeldNotes() async {
+        guard !isSendingHeldNotes else { return }
+        isSendingHeldNotes = true
+        defer { isSendingHeldNotes = false }
         // A note the phone refused waits for the owner; the rest go, oldest first.
         for note in outbox.unsent {
             guard isReachable else { return }
             do {
                 let reply: WatchMessage? = try await link.send(.voiceNote(note))
-                let (outcome, chosen) = Self.sentResult(reply)
-                WatchTrace.log("held note: \(outcome == .sent ? "sent" : "refused")")
+                let outcome = Self.sentResult(reply)
+                WatchTrace.log("held text: \(outcome == .sent ? "sent" : "refused")")
                 flushed(id: note.id, outcome: outcome)
                 // On its chat's screen, the owner is there for the answer.
-                if outcome == .sent, stack.last == .chat, let sessionID = note.session?.id ?? chosen?.id {
+                if outcome == .sent, stack.last == .chat, let sessionID = note.session?.id {
                     waitForAnswer(sent: note.transcript, in: sessionID, readsAloud: false)
                 }
             } catch {
@@ -676,13 +781,12 @@ final class WatchModel {
         }
     }
 
-    /// No word from the phone is no verdict: the note is not shown as sent. With it, the chat
-    /// the phone chose for a note that named none.
-    private static func sentResult(_ reply: WatchMessage?) -> (WatchSendOutcome, WatchSession?) {
-        guard case .voiceNoteResult(_, let outcome, let chosen)? = reply else {
-            return (.failed(String(localized: "The note was not sent.")), nil)
+    /// No word from the phone is no verdict: the text is not shown as sent.
+    private static func sentResult(_ reply: WatchMessage?) -> WatchSendOutcome {
+        guard case .voiceNoteResult(_, let outcome, _)? = reply else {
+            return .failed(String(localized: "The note was not sent."))
         }
-        return (outcome, chosen)
+        return outcome
     }
 
     // MARK: The chat
@@ -795,7 +899,7 @@ final class WatchModel {
         }
         guard let news = answerWait?.read(incoming, now: Date()) else { return }
         if news.isNew { WKInterfaceDevice.current().play(.notification) }
-        if news.isAnswer, answerWait?.readsAloud == true, stack.last == .chat { readAloud(news.message) }
+        if news.isAnswer, answerWait?.readsAloud == true, stack.last == .chat, isInFront { readAloud(news.message) }
     }
 
     /// The owner sent something to the marked chat: from here the chat's screen waits for what
@@ -823,7 +927,7 @@ final class WatchModel {
             do {
                 let reply: WatchMessage? = try await link.send(.voiceNote(note))
                 replyOnItsWay = nil
-                let (outcome, _) = Self.sentResult(reply)
+                let outcome = Self.sentResult(reply)
                 WatchTrace.log("quick reply: \(outcome == .sent ? "sent" : "refused")")
                 switch outcome {
                 case .sent:
@@ -1054,15 +1158,35 @@ final class WatchModel {
     /// PushKit gave the Watch a token: the phone registers it with the bridge. Launch's hello
     /// carries it; a token that arrives later is said at once, and again on each tick until the
     /// phone has answered it.
-    #if DEBUG
-    /// The smoke's seam: a chat as the phone would answer it.
-    func smokeTake(_ chat: WatchChat) { take(chat) }
-    #endif
-
     func pushTokenUpdated(_ token: String) {
         pushToken = token
         defaults.set(token, forKey: Self.tokenKey)
         guard saidHello, isReachable else { return }
         Task { await hello() }
     }
+
+    #if DEBUG
+    // MARK: The smoke's seams (`WatchSmoke`)
+
+    @ObservationIgnored var smokeHoldsResults = false
+    @ObservationIgnored private var smokeInReach = false
+
+    /// A message as the phone would send it.
+    func smokeReceive(_ message: WatchMessage) { receive(message) }
+
+    /// The phone is taken to be in reach, and to have a clip handed over.
+    func smokePhoneInReach() {
+        smokeInReach = true
+        isReachable = true
+    }
+
+    /// Two quick replies that wait, one of them refused.
+    func smokeHoldReplies() {
+        for words in ["Go ahead", "Yes"] {
+            _ = outbox.enqueue(WatchVoiceNote(id: words, transcript: words, session: selectedSession, isSpoken: false))
+        }
+        outbox.refuse(id: "Yes", reason: "JARVIS could not be reached.")
+        persistOutbox()
+    }
+    #endif
 }

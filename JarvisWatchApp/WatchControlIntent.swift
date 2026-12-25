@@ -4,7 +4,7 @@ import os
 
 /// The places the Action button, Siri and Shortcuts can open.
 enum JarvisWatchTarget: String, AppEnum {
-    /// The note screen, on the microphone.
+    /// The note screen, recording.
     case note
     case ask
     case requests

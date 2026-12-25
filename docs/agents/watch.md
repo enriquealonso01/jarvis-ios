@@ -16,83 +16,58 @@ the call on its speaker. The call screen says so the first time.
 
 - **Home** leads with the last thing JARVIS said in the marked chat, then a
   big round microphone button (the double tap gesture's target) with **Ask
-  JARVIS** under it, the requests, the notes waiting for the iPhone, the
+  JARVIS** under it, the requests, what waits for the iPhone, the
   phone's sessions (title, profile, opening words: the host's `preview` is a
   session's first prompt, never JARVIS's last line) and the settings. With no
   data it says "Open JARVIS on iPhone."
-- **A chat.** Tapping one marks it (the chat notes go to) and opens it
+- **A chat.** Tapping one marks it (the chat Home's card shows) and opens it
   (`ChatView`): its last messages, at most 10 of at most 1,500 characters, a
-  cut one marked; the microphone, and four one-tap replies, sent as plain text
+  cut one marked; Reply, which records for that chat, and four one-tap replies, sent as plain text
   without the voice note's marker (`WatchVoiceNote.isSpoken`). The model reads
   it (`readChat`) while the screen is the stack's last: every 4 seconds while
   the owner waits for an answer, else every 30. Home reads the marked chat on
   its own 30-second tick, for its card and the widget. The last reading is
   kept, so the chat opens at once.
-- **The answer.** Whatever was sent from the Watch opens its chat and starts a
-  `WatchAnswerWait`: the answer is what JARVIS says after the owner's own
+- **The answer.** An Ask, a recorded reply and a quick reply start a
+  `WatchAnswerWait` in their chat (a plain voice note does not: its new chat is
+  the iPhone's to show): the answer is what JARVIS says after the owner's own
   message once the host is no longer on a turn there. Anything said on the way
   is shown with a haptic, but is not the answer. After two minutes the screen
   says the answer will be in the chat and goes back to the slow read. Each
   message of JARVIS's has a button that reads it aloud (`WatchSpeaker`,
   `AVSpeechSynthesizer`), never over a JARVIS call.
-- **Ask JARVIS.** The note screen in its `isAsk` mode: the words go as soon as
-  they are spoken, and the answer is read aloud by itself unless Settings >
-  Read answers aloud is off. Words that could not go stay on the confirm
-  screen.
-- **Voice note.** The mic button, the Action button and a widget tap open the
-  note screen, which starts the system dictation at once
-  (`WKApplication.shared().visibleInterfaceController?.presentTextInputController(withSuggestions:
-  nil, …)`: `nil` suggestions opens on the microphone, `[]` does not). A cold
-  launch (the Action button, a widget tap) has no interface controller for a
-  moment, so `WatchModel` retries every 50 ms for two seconds and again
-  whenever the screen appears; the field is there for typing either way, and
-  the marked chat is kept across launches so the screen knows where the note
-  goes before the phone's first snapshot. A request that comes while the
-  note screen already shows (the Action button, a widget tap) dictates
-  again: every ask carries a number (`WatchDictationRequest.ask()`,
-  exposed as `WatchModel.noteRequest`) and the screen presents when it
-  changes, since its `onAppear` cannot fire twice for a path that did
-  not change. What each ask does is `WatchNoteRequest.resolve`: while
-  the microphone is already open it changes nothing, and while the note
-  on screen is with the phone (**Sending…**) it waits for the phone's
-  answer, which the screen is there to show. A back swipe takes the
-  screen without closing the note (`NoteView.onDisappear` →
-  `noteScreenGone`): a note with the phone keeps its flow, so the next
-  ask from the mic button, the Action button or the widget brings the
-  screen back showing **Sending…** instead of doing nothing until the
-  app is killed, and a refusal that lands meanwhile comes back with its
-  words and reason on that ask; anything else closes as Cancel closes
-  it. A call that holds the wrist is not that: the stack keeps the screen,
-  and it is back, as it was, when the call ends. The confirm screen is a
-  scrolling screen on the brand, not a list: obsidian (#070E14), "To:
-  <session title>" as its own caption line, the words in an editable box,
-  a large Send in the accent (Jarvis Cyan) and a Cancel row; it follows
-  Dynamic Type, animates nothing under Reduce Motion, and tells VoiceOver
-  each result as it shows. Send goes through the phone, and the screen
-  says how it went:
-  **Sending…** until the phone answers, with the words still on screen
-  and no Send to tap (no dead tap); **Sent.** for a second with a
-  haptic, then the chat it went to; iPhone out of reach: the note waits in
-  `WatchVoiceNoteOutbox` (oldest first, at most 20) and the screen says
-  so; a refusal keeps the words with the phone's one-line reason and
-  Send live. Nothing dictated, or Cancel, returns to Home with no
-  draft. Held notes go out when the iPhone is reachable again; one the
-  phone refused is not sent again on its own, and tapping it on Home
-  takes it back into the draft. The note is sent as the user's own
-  message to the chat Home marks; no new chat is started.
-  `WatchNoteFlow` is the pure state machine, tested on the phone.
-
-  **It is the system dictation, the only voice input watchOS offers.** The
-  watchOS SDK has no Speech module to import: a Watch target that tries fails
-  to resolve it. Apple lists `SFSpeechRecognizer`, and the newer
-  `SpeechAnalyzer`, for every platform but watchOS, and the watchOS 26
-  release notes say the Speech framework is not in the watchOS SDK, so no app
-  recognizes speech on the wrist. The keyboard's dictation does, on the
-  device, on Apple Watch Series 9 and later. JARVIS records nothing there: the
-  Watch's `Info.plist` carries neither `NSMicrophoneUsageDescription` nor
-  `NSSpeechRecognitionUsageDescription`, and only text crosses to the iPhone.
-  A recorder that sends audio to the iPhone to transcribe was considered and
-  is not the design: it would make audio leave the Watch.
+- **Voice note.** Recorded audio, never the system dictation: no path in the
+  app presents a text input. The mic button, the Action button and a widget tap
+  open the note screen (`NoteView`), which records from the moment it shows
+  (`WatchRecorder`: AAC `.m4a`, mono, 16 kHz, at most five minutes; the
+  `audio` background mode keeps it going when the wrist comes down). Send (the
+  double tap's target) stops the clip and hands it to `WCSession.transferFile`
+  with a `WatchClip` as its metadata; the system queues it, wakes an iPhone app
+  that is not running, and keeps it if the Watch app is closed. The phone
+  sends it to a **new chat**, as its own Quick Voice does, and answers with a
+  `WatchClipResult`. The screen says **Sending…** until then, **Sent to a new
+  chat.** and closes; out of reach, that the note goes when the iPhone is in
+  reach; after a minute without an answer, that the iPhone will finish it; a
+  refusal, the phone's reason, with Try again only when the note surely went
+  nowhere. A clip under a second is dropped with a word. A microphone that does
+  not open (permission, a refused session, tried four times because a cold
+  launch can ask too early) is a line on the screen. A back swipe while
+  recording is Cancel; a JARVIS call that covers the screen, or an
+  interruption, ends the recording and leaves the clip waiting for Send. An ask
+  that comes while one records changes nothing; one already handed over needs no
+  screen, so the next note can start at once. `WatchNoteFlow` is the pure
+  state machine, tested on the phone.
+- **Ask JARVIS.** The same recording and the same new chat; when the phone
+  answers with the chat, the Watch marks it, opens it, waits for the answer and
+  reads it aloud unless Settings > Read answers aloud is off. The transcript
+  comes back in the result because it is how `WatchAnswerWait` finds the
+  owner's message.
+- **Reply** on a chat's screen records the same way for that chat (the clip
+  names it), and waits there for the answer.
+- **Text that waits.** Quick replies sent out of reach wait in
+  `WatchVoiceNoteOutbox` (oldest first, at most 20) and go when the iPhone is
+  back. One the phone refused stays on Home with its reason: a tap offers Try
+  again and Delete. Notes an older build dictated and kept go out the same way.
 - **Action button, Siri, Shortcuts.** Four places open from outside:
   Ask JARVIS, Voice note, What's waiting (the requests) and Last reply (the
   marked chat). They are offered twice. As App Shortcuts (`WatchShortcuts`, the
@@ -121,10 +96,9 @@ the call on its speaker. The call screen says so the first time.
   is as fresh as the Watch app's last read. A tap opens the requests when some
   wait, else the quick note when notes wait for the iPhone, else the chat, else
   Home (`jarvis-watch://requests`, `note`, `chat`, `home`; the circular one's
-  is `requests` or `note`; `.onOpenURL` in `RootView`); with no chat marked a
-  note cannot open, and the tap lands on Home. During a JARVIS call a tap opens
+  is `requests` or `note`; `.onOpenURL` in `RootView`). During a JARVIS call a tap opens
   nothing and is not kept for after it (`WatchDeepLink.opening(onCall:)`):
-  kept, it would write the note screen under the call and open dictation by
+  kept, it would write the note screen under the call and open the microphone by
   itself when the call ended. Without the App Group attached to both App IDs
   (a manual portal step; `beta` drops it and says so) the widget reads zeros
   and stays calm.
@@ -169,7 +143,9 @@ the call on its speaker. The call screen says so the first time.
 `WatchMessage` is one Codable enum carried as JSON in a `WCSession` message:
 `hello`, `fetch`, `voiceNote`, `answer`, `call`, `readiness` and `readChat` go
 Watch → phone; `snapshot`, `voiceNoteResult`, `answerResult`, `callState`,
-`readinessResult` and `chat` come back. A message the receiver does not know decodes to
+`readinessResult`, `chat` and `clipResult` come back. A recorded note is not a
+message but a file, with a `WatchClip` as its metadata: metadata the phone
+cannot read is still a note for a new chat. A message the receiver does not know decodes to
 nil and is dropped, so either side can be updated first (a known `readiness`
 with an unknown word decodes as `unknown`). `readiness` carries the word
 (`state`) and the day it was read for (`day`, as `WatchReadiness.dayKey`
@@ -224,8 +200,18 @@ snapshot).
   way is asked first (`session.active_list`), so a turn it calls over has every
   row it saved in the pages read after. It resumes no session. A read that
   failed says why (`failure`) and carries no messages.
-- **Note.** Submitted as `VoiceNoteText.message(transcript:)` through
-  `prompt.submit` into the chat the Watch was showing.
+- **Recorded note.** `session(_:didReceive:)` reads the file before it returns
+  (the system deletes it then) and works in background time. A clip that names
+  no chat goes through `QuickVoiceSender.deliverAndTell`: transcribe, ask which
+  Bot owns it, new chat, submit. A reply is transcribed the same way on its
+  chat's Profile and submitted into that chat, its clip kept in
+  `VoiceNoteLocalStore` so the bubble plays. `WatchClipLedger` remembers the
+  ids taken, across launches, so no clip is sent twice; only one that surely
+  never reached JARVIS may come again. The result goes back at once when the
+  Watch is in reach, else queued. Each step is in the client log under `watch`.
+- **Text.** A quick reply (or an older Watch's dictated note, as
+  `VoiceNoteText.message(transcript:)`) goes through `session.resume` and
+  `prompt.submit` into the chat it names.
 - **Call.** `CallManager.watchCallState` mirrors the call; the Watch's answer
   drives the same CallKit action as the phone's button, with the speaker on.
   The Watch's PushKit token rides on its `hello`, and is said again on each
@@ -285,8 +271,10 @@ deploy step is the maintainer's to run.
   already up: answered on iPhone), and on its own after 45 seconds. A background
   end while the Watch app is suspended would need the Watch to register for
   remote notifications as well and report a second token; that is not built.
-- A real ring, audio, wrist haptics and the dictation controller's opening are
-  verified on hardware, not by the test suite.
+- A real ring, the microphone, wrist haptics and the file transfer between a
+  real Watch and iPhone are verified on hardware, not by the test suite.
+- An iPhone on a build from before recorded notes takes no file: the note is
+  lost, and the Watch says only that it is on its way. Update the iPhone first.
 - The sleep word is read only while the Watch app is active: there is no
   background refresh, so a Watch that is never opened says nothing.
   Whether the night is over is a clock rule
@@ -314,8 +302,7 @@ deploy step is the maintainer's to run.
 Phone side, in `HermesMobileTests`: `WatchWireTests`,
 `WatchRequestsStoreTests`, `AllSessionsRequestWatcherTests`,
 `CallManagerWatchTests`, `PhoneWatchLinkTests`, `WatchNoteFlowTests` (the
-dictation retry, an ask while the screen is up or the microphone open, a
-note whose screen a back swipe took, the confirm screen's states),
+recording's states, what may be sent again, an ask while one records),
 `WatchChatTests` (what crosses, and the wait for an answer), `WatchReadinessTests` (the rule from a night's
 stages, that only the sleep window's HRV readings are the night's, and
 when the day's read is spent) and `WatchWidgetStatusTests`

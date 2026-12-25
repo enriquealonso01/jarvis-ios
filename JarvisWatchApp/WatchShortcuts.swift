@@ -54,7 +54,7 @@ struct WatchShortcuts: AppShortcutsProvider {
     }
 }
 
-/// Opens the microphone; the words go to the marked chat and the answer is read aloud.
+/// Records for a new chat, which then opens on the Watch with the answer read aloud.
 struct AskJarvisIntent: AppIntent {
     static var title: LocalizedStringResource = "Ask JARVIS"
     /// watchOS 11 to 25 read this; from watchOS 26 Apple documents `supportedModes` instead.
@@ -72,9 +72,10 @@ struct AskJarvisIntent: AppIntent {
     }
 }
 
-/// Opens the note screen, on the microphone.
+/// Records a note for a new chat. The type keeps its first name, which the owner's own shortcuts
+/// hold on to.
 struct DictateNoteIntent: AppIntent {
-    static var title: LocalizedStringResource = "Dictate note"
+    static var title: LocalizedStringResource = "Voice note"
     /// watchOS 11 to 25 read this; from watchOS 26 Apple documents `supportedModes` instead.
     static var openAppWhenRun = true
     /// The app comes to the front before `perform()` runs, as Apple documents for watchOS 26.

@@ -1,12 +1,11 @@
-Watch fix. Update the iPhone app first, open it once, then open JARVIS on the Watch.
+Voice notes from the Watch are now recordings, no dictation. Update the iPhone app first and open it once, then open JARVIS on the Watch.
 
-1. Home, round mic: the note screen opens. If the mic does not open by itself, tap Speak. Say something, tap Send. You should see Sent.
-2. Home, Ask JARVIS: speak. It sends by itself, the chat opens and says JARVIS is working, then the answer is read to you.
-3. Both work even when no chat is ticked: the note then goes to your newest chat, and the screen says "To: newest chat".
-4. Action button: on the Watch, Settings, Action Button, Shortcut, JARVIS, pick Ask JARVIS. Press the button: JARVIS opens on the mic.
-5. Shortcuts app on the Watch: run Voice note. JARVIS opens on the note screen.
-6. Siri: "Ask JARVIS".
-7. Tap a chat on Home: its last messages show.
+1. Watch Home, round mic: it starts recording by itself. The first time it asks for the microphone: allow it.
+2. Talk, tap Send (or double tap your fingers). You should see "Sent to a new chat."
+3. On the iPhone, the new chat is there, starting with your words.
+4. Ask JARVIS: talk, tap Send. The new chat opens on the Watch and the answer is read to you.
+5. Action button: Watch Settings, Action Button, Shortcut, JARVIS, Voice note. Press it: it records.
+6. Open a chat on the Watch, tap Reply, talk, Send: it lands in that same chat.
+7. Leave the iPhone behind and send a note: it says it goes when the iPhone is in reach. It should arrive later.
 
-Nothing should do nothing any more: when something cannot happen, a line on Home says why (iPhone not in reach, no chat yet, a call is on).
-If a step still fails, tell JARVIS which number. The Watch now sends its own log, so we can see what it did.
+If a step fails, tell JARVIS the number. The Watch sends its own log.

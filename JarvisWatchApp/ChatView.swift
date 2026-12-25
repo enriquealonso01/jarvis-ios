@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The marked chat: its last messages with the newest at the bottom, what JARVIS is doing about
-/// the owner's last one, and the ways to answer: the microphone, or one tap. The model reads the
+/// the owner's last one, and the ways to answer: a recording for this chat, or one tap. The model reads the
 /// chat while this screen is the stack's last, so nothing here asks for anything.
 struct ChatView: View {
     private static let endID = "end"
@@ -26,7 +26,7 @@ struct ChatView: View {
         .navigationTitle(Text(verbatim: model.selectedSession?.title ?? "JARVIS"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { model.openNote() } label: { Image(systemName: "mic.fill") }
+                Button { model.tapReply() } label: { Image(systemName: "mic.fill") }
                     .accessibilityLabel(Text("Reply"))
             }
         }
@@ -73,7 +73,7 @@ struct ChatView: View {
 
     private var replies: some View {
         VStack(spacing: 6) {
-            Button { model.openNote() } label: {
+            Button { model.tapReply() } label: {
                 Label("Reply", systemImage: "mic.fill").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

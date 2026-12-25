@@ -11,6 +11,8 @@ enum WatchMessage: Equatable, Sendable {
     case hello(watchToken: String?)
     /// Asks for a fresh snapshot.
     case fetch
+    /// Words for a chat: a quick reply, or a dictated note from a Watch on an older build. A
+    /// recorded note is no message: its clip crosses as a file (`WatchClip`).
     case voiceNote(WatchVoiceNote)
     case answer(requestID: String, choiceID: String)
     case call(WatchCallEvent)
@@ -35,12 +37,14 @@ enum WatchMessage: Equatable, Sendable {
     /// Whether the phone handed the Watch's readiness word to the bridge.
     case readinessResult(sent: Bool)
     case chat(WatchChat)
+    /// What became of a recorded note. A Watch on an older build records none, and drops it.
+    case clipResult(WatchClipResult)
 }
 
 extension WatchMessage: Codable {
     private enum CodingKeys: String, CodingKey {
         case type, watchToken, note = "voiceNote", requestID, choiceID, call, snapshot, noteID
-        case outcome, answerOutcome, callState, state, day, sent, session, chat, lines
+        case outcome, answerOutcome, callState, state, day, sent, session, chat, lines, clip
     }
 
     func encode(to encoder: Encoder) throws {
@@ -93,6 +97,9 @@ extension WatchMessage: Codable {
         case .chat(let chat):
             try container.encode("chat", forKey: .type)
             try container.encode(chat, forKey: .chat)
+        case .clipResult(let result):
+            try container.encode("clipResult", forKey: .type)
+            try container.encode(result, forKey: .clip)
         }
     }
 
@@ -136,6 +143,8 @@ extension WatchMessage: Codable {
             self = .readChat(try container.decode(WatchSession.self, forKey: .session))
         case "chat":
             self = .chat(try container.decode(WatchChat.self, forKey: .chat))
+        case "clipResult":
+            self = .clipResult(try container.decode(WatchClipResult.self, forKey: .clip))
         default:
             // A message this build does not know: nothing to do with it.
             throw DecodingError.dataCorruptedError(forKey: CodingKeys.type, in: container,
@@ -353,10 +362,136 @@ enum WatchSendOutcome: Codable, Equatable, Sendable {
     }
 }
 
-/// A note taken on the Watch, already words. JARVIS records nothing: watchOS has no Speech
-/// framework, so the words come from the keyboard's dictation, which the system runs, and only
-/// text crosses to the phone. The phone submits the transcript to `session`'s chat as the
-/// user's own message. A quick reply, tapped rather than spoken, travels the same way.
+/// A note recorded on the Watch: what crosses beside its audio, as the metadata of the
+/// `WCSession` file transfer. The phone transcribes the clip on the JARVIS host, as it does its
+/// own Quick Voice's, and answers with a `WatchClipResult` carrying the same id.
+struct WatchClip: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    let recordedAt: Date
+    /// Ask JARVIS: the Watch opens the new chat and reads its answer aloud.
+    let isAsk: Bool
+    /// The chat it replies to. Nil opens a new chat.
+    let session: WatchSession?
+
+    init(id: String = UUID().uuidString, recordedAt: Date = Date(), isAsk: Bool = false, session: WatchSession? = nil) {
+        self.id = id
+        self.recordedAt = recordedAt
+        self.isAsk = isAsk
+        self.session = session
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, recordedAt, isAsk = "ask", session }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        recordedAt = (try? c.decodeEpoch(forKey: .recordedAt)) ?? Date()
+        isAsk = (try? c.decodeIfPresent(Bool.self, forKey: .isAsk)) ?? false
+        session = try? c.decodeIfPresent(WatchSession.self, forKey: .session)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeEpoch(recordedAt, forKey: .recordedAt)
+        try c.encode(isAsk, forKey: .isAsk)
+        try c.encodeIfPresent(session, forKey: .session)
+    }
+
+    /// The file transfer's metadata, a property-list dictionary.
+    var metadata: [String: Any] {
+        let data = try? JSONEncoder().encode(self)
+        return data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+    }
+
+    /// The clip a received file's metadata describes. One it cannot read is still a note somebody
+    /// spoke: it opens a new chat, under its file's own name, which is the id.
+    init(metadata: [String: Any]?, fileName: String) {
+        let data = metadata.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        self = data.flatMap { try? JSONDecoder().decode(WatchClip.self, from: $0) }
+            ?? WatchClip(id: (fileName as NSString).deletingPathExtension)
+    }
+}
+
+/// What the phone did with a recorded note.
+struct WatchClipResult: Codable, Equatable, Sendable {
+    /// The clip's.
+    let id: String
+    let outcome: WatchSendOutcome
+    /// The chat the note went to: the new one, or the one it replied to. Nil when it went nowhere.
+    let session: WatchSession?
+    /// The words the host heard, as they read in the chat, for the Watch to know the answer to them.
+    let transcript: String
+    /// The clip's own, so a Watch app that was closed meanwhile still knows what was asked.
+    let isAsk: Bool
+    /// The note surely never reached JARVIS: the same clip may be sent again.
+    let mayRetry: Bool
+
+    init(id: String, outcome: WatchSendOutcome, session: WatchSession? = nil, transcript: String = "",
+         isAsk: Bool = false, mayRetry: Bool = false) {
+        self.id = id
+        self.outcome = outcome
+        self.session = session
+        self.transcript = transcript
+        self.isAsk = isAsk
+        self.mayRetry = mayRetry
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, outcome, session, transcript, isAsk = "ask", mayRetry }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        outcome = try c.decode(WatchSendOutcome.self, forKey: .outcome)
+        session = try? c.decodeIfPresent(WatchSession.self, forKey: .session)
+        transcript = (try? c.decodeIfPresent(String.self, forKey: .transcript)) ?? ""
+        isAsk = (try? c.decodeIfPresent(Bool.self, forKey: .isAsk)) ?? false
+        mayRetry = (try? c.decodeIfPresent(Bool.self, forKey: .mayRetry)) ?? false
+    }
+}
+
+/// The clips the phone took from the Watch, so none becomes two messages: the system may deliver
+/// a file again, and a Watch that heard nothing may ask again. The ids outlive the app; what
+/// became of each is kept while it runs, to be said again.
+struct WatchClipLedger {
+    static let key = "watch.clips.taken"
+    static let limit = 200
+
+    enum Verdict: Equatable {
+        /// Not seen before: it is to be sent, and counts as taken from here on.
+        case new
+        /// Taken already. The result, when this run of the app knows it.
+        case taken(WatchClipResult?)
+    }
+
+    private let defaults: UserDefaults
+    private var results: [String: WatchClipResult] = [:]
+
+    init(defaults: UserDefaults) { self.defaults = defaults }
+
+    private var taken: [String] { defaults.stringArray(forKey: Self.key) ?? [] }
+
+    mutating func take(_ id: String) -> Verdict {
+        let ids = taken
+        guard !ids.contains(id) else { return .taken(results[id]) }
+        defaults.set(Array((ids + [id]).suffix(Self.limit)), forKey: Self.key)
+        return .new
+    }
+
+    /// A note that surely went nowhere may come again.
+    mutating func settle(_ result: WatchClipResult) {
+        if result.mayRetry {
+            results[result.id] = nil
+            defaults.set(taken.filter { $0 != result.id }, forKey: Self.key)
+        } else {
+            results[result.id] = result
+        }
+    }
+}
+
+/// Words the Watch sends to a chat as the user's own message: a quick reply, tapped rather than
+/// spoken, or a note dictated on an older build of the Watch app. What is spoken on this one
+/// crosses as audio (`WatchClip`).
 struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let transcript: String
@@ -401,7 +536,7 @@ struct WatchVoiceNote: Codable, Equatable, Sendable, Identifiable {
 
 /// Notes the Watch wrote down while the iPhone was out of reach, oldest first. Each leaves as
 /// the phone takes it. One the phone refuses stays, with the phone's sentence on it, until the
-/// owner takes it back: it is not sent again on its own.
+/// owner sends it again or drops it: it is not sent again on its own.
 struct WatchVoiceNoteOutbox: Equatable {
     /// How many notes wait at most. A full outbox refuses a new note and says so, rather than
     /// dropping one the owner was told was kept.
@@ -435,12 +570,8 @@ struct WatchVoiceNoteOutbox: Equatable {
         refusals[id] = reason
     }
 
-    /// Takes a waiting note out for the owner, with the phone's sentence if it refused it.
-    mutating func take(id: String) -> (note: WatchVoiceNote, refusal: String?)? {
-        defer { remove(id: id) }
-        guard let note = notes.first(where: { $0.id == id }) else { return nil }
-        return (note, refusals[id])
-    }
+    /// The owner wants a refused note sent after all: it goes with the rest.
+    mutating func retry(id: String) { refusals[id] = nil }
 
     static func load(from url: URL) -> WatchVoiceNoteOutbox? {
         guard let data = try? Data(contentsOf: url) else { return nil }
