@@ -5,6 +5,7 @@ import SwiftUI
 /// the microphone; the words that come back are on screen to be changed before anything is sent,
 /// with the chat they go to. Send hands them to the phone, and the screen says how that went:
 /// sent, kept for a phone out of reach, or refused with the phone's reason and Send still live.
+/// Ask JARVIS sends the words by itself, and stops here only when they could not go.
 /// watchOS has no Speech framework, so JARVIS records nothing: only the words cross to the
 /// iPhone.
 ///
@@ -32,6 +33,7 @@ struct NoteView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.extraLarge)
+                    .handGestureShortcut(.primaryAction)
                     .disabled(!model.noteFlow.canSend || !model.noteFlow.hasChat)
                     Button(role: .cancel) { model.cancelNote() } label: {
                         Text("Cancel").frame(maxWidth: .infinity)
@@ -61,7 +63,7 @@ struct NoteView: View {
             .padding(.bottom, 8)
         }
         .background(obsidian.ignoresSafeArea())
-        .navigationTitle("Voice note")
+        .navigationTitle(Text(model.noteFlow.isAsk ? String(localized: "Ask JARVIS") : String(localized: "Voice note")))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.noteFlow.phase)
         .onChange(of: model.noteFlow.phase) { _, phase in
             announce(phase, failure: model.noteFlow.failure)

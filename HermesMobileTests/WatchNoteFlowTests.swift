@@ -107,14 +107,6 @@ final class WatchNoteFlowTests: XCTestCase {
         XCTAssertEqual(flow.draft, "later")
     }
 
-    // MARK: The Action button
-
-    func testTheActionButtonDictatesUnlessACallHoldsTheWrist() {
-        XCTAssertEqual(WatchControlAction.forTap(onCall: false), .dictate)
-        XCTAssertEqual(WatchControlAction.forTap(onCall: true), .nothing,
-                       "Ringing, taken here or followed from the phone: nothing is dictated over a call")
-    }
-
     // MARK: Asking again while the screen is up
 
     func testARequestWhileTheNoteScreenIsAlreadyUpIsANewOneForTheScreenToHear() {

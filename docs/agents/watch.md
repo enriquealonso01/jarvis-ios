@@ -3,7 +3,7 @@
 `JarvisWatchApp` is a watchOS 11 SwiftUI app embedded in `HermesMobile`
 (bundle id `com.enriquecodes.jarvis.watchkitapp`, its own App ID), with its
 widget extension `JarvisWatchWidgets` (`…watchkitapp.widgets`) embedded in the
-Watch app: the Smart Stack widget and the Action button's control. The iPhone is
+Watch app: the Smart Stack widget and the Action button's controls. The iPhone is
 the relay: it holds the JARVIS sign-in and the approvals signing key, so the
 Watch holds no credential and links no package (WebRTC and LiveKit ship no
 watchOS slice). The Watch never places a call: it has no dial pad and no
@@ -14,9 +14,31 @@ the call on its speaker. The call screen says so the first time.
 
 ## What the Watch does
 
-- **Home** lists the phone's sessions (title, profile, last line) under a
-  big round microphone button, then the notes waiting for the iPhone and the
-  settings. With no data it says "Open JARVIS on iPhone."
+- **Home** leads with the last thing JARVIS said in the marked chat, then a
+  big round microphone button (the double tap gesture's target) with **Ask
+  JARVIS** under it, the requests, the notes waiting for the iPhone, the
+  phone's sessions (title, profile, opening words: the host's `preview` is a
+  session's first prompt, never JARVIS's last line) and the settings. With no
+  data it says "Open JARVIS on iPhone."
+- **A chat.** Tapping one marks it (the chat notes go to) and opens it
+  (`ChatView`): its last messages, at most 10 of at most 1,500 characters, a
+  cut one marked; the microphone, and four one-tap replies, sent as plain text
+  without the voice note's marker (`WatchVoiceNote.isSpoken`). The model reads
+  it (`readChat`) while the screen is the stack's last: every 4 seconds while
+  the owner waits for an answer, else every 30. Home reads the marked chat on
+  its own 30-second tick, for its card and the widget. The last reading is
+  kept, so the chat opens at once.
+- **The answer.** Whatever was sent from the Watch opens its chat and starts a
+  `WatchAnswerWait`: the answer is what JARVIS says after the owner's own
+  message once the host is no longer on a turn there. Anything said on the way
+  is shown with a haptic, but is not the answer. After two minutes the screen
+  says the answer will be in the chat and goes back to the slow read. Each
+  message of JARVIS's has a button that reads it aloud (`WatchSpeaker`,
+  `AVSpeechSynthesizer`), never over a JARVIS call.
+- **Ask JARVIS.** The note screen in its `isAsk` mode: the words go as soon as
+  they are spoken, and the answer is read aloud by itself unless Settings >
+  Read answers aloud is off. Words that could not go stay on the confirm
+  screen.
 - **Voice note.** The mic button, the Action button and a widget tap open the
   note screen, which starts the system dictation at once
   (`WKApplication.shared().visibleInterfaceController?.presentTextInputController(withSuggestions:
@@ -50,7 +72,7 @@ the call on its speaker. The call screen says so the first time.
   says how it went:
   **Sending…** until the phone answers, with the words still on screen
   and no Send to tap (no dead tap); **Sent.** for a second with a
-  haptic, then back to Home; iPhone out of reach: the note waits in
+  haptic, then the chat it went to; iPhone out of reach: the note waits in
   `WatchVoiceNoteOutbox` (oldest first, at most 20) and the screen says
   so; a refusal keeps the words with the phone's one-line reason and
   Send live. Nothing dictated, or Cancel, returns to Home with no
@@ -71,33 +93,41 @@ the call on its speaker. The call screen says so the first time.
   `NSSpeechRecognitionUsageDescription`, and only text crosses to the iPhone.
   A recorder that sends audio to the iPhone to transcribe was considered and
   is not the design: it would make audio leave the Watch.
-- **Action button.** A `ControlWidget` in `JarvisWatchWidgets`
-  (`DictateNoteControl`, watchOS 26: controls arrived there, and the bundle
-  lists it under `if #available(watchOS 26.0, *)`). Its `DictateNoteIntent` is
-  an `OpenIntent`, which the system runs in the Watch app after bringing it to
-  the front; the intent file is compiled into both the app and the extension,
-  as opening the app requires, and reaches the model through
-  `WatchControlOpener` (a closure the app wires at launch; a tap that arrives
-  first is held). The tap opens the note screen, and does nothing while a
-  JARVIS call holds the wrist, ringing or live (`WatchControlAction.forTap`).
-- **Smart Stack widget.** `JarvisStatusWidget` in `JarvisWatchWidgets`
-  (`accessoryRectangular` and `accessoryInline`): how many requests wait for
-  the owner and how many notes wait for the iPhone, and "Nothing is waiting."
-  when neither does. The Watch app writes the counts into the App Group it
-  shares with the extension (`WatchWidgetStatus`, `UserDefaults(suiteName:)`
-  from the `WatchAppGroupIdentifier` Info.plist key) and calls
-  `WidgetCenter.shared.reloadAllTimelines()` when they change; the extension
-  reads nothing else, no phone, no HealthKit, no network. A tap opens the
-  requests when some wait, else the quick note on the microphone when notes
-  wait for the iPhone, else Home (`jarvis-watch://requests` /
-  `jarvis-watch://note` / `jarvis-watch://home`, `.onOpenURL` in
-  `RootView`); with no chat marked the note cannot open, and the tap lands
-  on Home. During a JARVIS call a tap opens nothing and is not kept for
-  after it (`WatchDeepLink.opening(onCall:)`, the Action button's rule):
-  kept, it would write the note screen under the call and open dictation
-  by itself when the call ended. Without the App Group attached to both
-  App IDs (a manual portal step; `beta` drops it and says so) the widget
-  reads zeros and stays calm.
+- **Action button, Siri, Shortcuts.** Four places open from outside:
+  Ask JARVIS, Voice note, What's waiting (the requests) and Last reply (the
+  marked chat). They are offered twice. As App Shortcuts (`WatchShortcuts`, the
+  app's alone, English phrases only), each has a small `AppIntent` that opens
+  the app. On watchOS 26 they are controls too (`DictateNoteControl`,
+  `JarvisControls`; controls arrived there, and the bundle lists them under
+  `if #available(watchOS 26.0, *)`), which all run `OpenJarvisIntent` with
+  their own `JarvisWatchTarget`: an `OpenIntent`, which the system runs in the
+  Watch app after bringing it to the front, and only one because the App
+  Intents export refuses two with the same type of target. Its file is compiled
+  into both the app and the extension, as opening the app requires. Every one
+  reaches the model through `WatchControlOpener` (a closure the app wires at
+  launch; a tap that arrives first is held). A fifth App Shortcut, Say what's waiting,
+  speaks the count the app last wrote for the widget and opens nothing. Every
+  tap follows `WatchDeepLink`'s rule: nothing opens while a JARVIS call holds
+  the wrist, ringing or live.
+- **Smart Stack widget.** `JarvisStatusWidget` in `JarvisWatchWidgets`. The
+  wide and inline ones show how many requests wait for the owner and how many
+  notes wait for the iPhone; when neither does, JARVIS's last line in the
+  marked chat, or "Nothing is waiting." before one was read. The circular one
+  shows the count, else JARVIS's microphone. The Watch app writes it all into
+  the App Group it shares with the extension (`WatchWidgetStatus`,
+  `UserDefaults(suiteName:)` from the `WatchAppGroupIdentifier` Info.plist key)
+  and calls `WidgetCenter.shared.reloadAllTimelines()` on a change; the
+  extension reads nothing else, no phone, no HealthKit, no network. So the line
+  is as fresh as the Watch app's last read. A tap opens the requests when some
+  wait, else the quick note when notes wait for the iPhone, else the chat, else
+  Home (`jarvis-watch://requests`, `note`, `chat`, `home`; the circular one's
+  is `requests` or `note`; `.onOpenURL` in `RootView`); with no chat marked a
+  note cannot open, and the tap lands on Home. During a JARVIS call a tap opens
+  nothing and is not kept for after it (`WatchDeepLink.opening(onCall:)`):
+  kept, it would write the note screen under the call and open dictation by
+  itself when the call ended. Without the App Group attached to both App IDs
+  (a manual portal step; `beta` drops it and says so) the widget reads zeros
+  and stays calm.
 - **Settings. Sleep-aware JARVIS.** Off by default, and while it is off
   nothing is read from HealthKit. Turning it on asks to read sleep analysis
   and heart-rate variability once (`NSHealthShareUsageDescription`; the
@@ -137,16 +167,16 @@ the call on its speaker. The call screen says so the first time.
 
 `HermesMobile/Features/Watch/WatchWire.swift` is compiled into both targets.
 `WatchMessage` is one Codable enum carried as JSON in a `WCSession` message:
-`hello`, `fetch`, `voiceNote`, `answer`, `call` and `readiness` go Watch →
-phone; `snapshot`, `voiceNoteResult`, `answerResult`, `callState` and
-`readinessResult` come back. A message the receiver does not know decodes to
+`hello`, `fetch`, `voiceNote`, `answer`, `call`, `readiness` and `readChat` go
+Watch → phone; `snapshot`, `voiceNoteResult`, `answerResult`, `callState`,
+`readinessResult` and `chat` come back. A message the receiver does not know decodes to
 nil and is dropped, so either side can be updated first (a known `readiness`
 with an unknown word decodes as `unknown`). `readiness` carries the word
 (`state`) and the day it was read for (`day`, as `WatchReadiness.dayKey`
 writes it: a calendar date counted from four in the morning); a word from
 a Watch on an older build has no `day` and reads without one.
 `WatchRequestsStore`, `WatchVoiceNoteOutbox`, `WatchNoteFlow`,
-`WatchReadiness` and `WatchWidgetStatus` are shared pure types with tests on
+`WatchReadiness`, `WatchChat`, `WatchAnswerWait` and `WatchWidgetStatus` are shared pure types with tests on
 the phone.
 
 ## The relay on the phone
@@ -186,6 +216,14 @@ snapshot).
   method the host does not know) comes back as `failed` with the card's own
   sentence; anything else is `uncertain`, with the chat card's wording for it,
   so the Watch does not invite a second answer.
+- **Chat.** `readChat` reads the stored session's transcript pages
+  (`BotTransport.sessionMessages`, the phone chat's own history read) through
+  `HermesTranscriptProjection`, back at most three pages, and hands over the
+  owner's and JARVIS's messages as plain words: no Markdown marks, no `MEDIA:`
+  paths, a `jarvis-rich` block as its `fallbackText`. Whether a turn is under
+  way is asked first (`session.active_list`), so a turn it calls over has every
+  row it saved in the pages read after. It resumes no session. A read that
+  failed says why (`failure`) and carries no messages.
 - **Note.** Submitted as `VoiceNoteText.message(transcript:)` through
   `prompt.submit` into the chat the Watch was showing.
 - **Call.** `CallManager.watchCallState` mirrors the call; the Watch's answer
@@ -258,10 +296,11 @@ deploy step is the maintainer's to run.
   for today's by its own clock, so a Watch in another time zone than the
   box's has its word refused for the hours the two disagree, and dropped
   when its day ends.
-- The Action button's control needs watchOS 26 or later: the owner's
-  Watch (an Ultra 4 on watchOS 27) has it, while on watchOS 11 through 25
-  the Action button shows no JARVIS control at all and the Smart Stack
-  widget is everything the extension offers.
+- The controls need watchOS 26 or later: the owner's Watch (an Ultra 4 on
+  watchOS 27) has them, while on watchOS 11 through 25 the App Shortcuts are
+  the Action button's only JARVIS entries.
+- An answer is waited for only while the Watch app runs. With the wrist down
+  the system may suspend it, and it reads again when it is next up.
 - The App Group `group.com.enriquecodes.jarvis$(APP_IDENTIFIER_SUFFIX)` is
   shared with the phone. It must be attached to both Watch App IDs in the
   developer portal by hand (`portal` enables HealthKit and Push; App Groups
@@ -276,11 +315,11 @@ Phone side, in `HermesMobileTests`: `WatchWireTests`,
 `WatchRequestsStoreTests`, `AllSessionsRequestWatcherTests`,
 `CallManagerWatchTests`, `PhoneWatchLinkTests`, `WatchNoteFlowTests` (the
 dictation retry, an ask while the screen is up or the microphone open, a
-note whose screen a back swipe took, the confirm screen's states, the
-Action button guard), `WatchReadinessTests` (the rule from a night's
+note whose screen a back swipe took, the confirm screen's states),
+`WatchChatTests` (what crosses, and the wait for an answer), `WatchReadinessTests` (the rule from a night's
 stages, that only the sleep window's HRV readings are the night's, and
 when the day's read is spent) and `WatchWidgetStatusTests`
-(the counts, where a tap lands, and that a call holds the wrist). They
+(what the widget shows, where a tap lands, and that a call holds the wrist). They
 stand in for `WCSession` and never reach the bridge or CallKit. Do not send
 a `hello(watchToken:)` or call `registerWatchToken` in a test: both write
 the token to `UserDefaults` and can POST to the production bridge. A test

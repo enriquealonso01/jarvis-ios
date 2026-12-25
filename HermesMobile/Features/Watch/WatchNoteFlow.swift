@@ -87,6 +87,10 @@ struct WatchNoteFlow: Equatable {
     /// False while no chat is marked for the note to go to.
     var hasChat = true
 
+    /// Ask JARVIS: the words go as soon as they are spoken, and the answer is read aloud. The
+    /// confirm screen then only shows how the send went, or keeps the words it could not send.
+    var isAsk = false
+
     /// Starts a send. False for nothing to send, or for one already on its way.
     @discardableResult
     mutating func send() -> Bool {
@@ -149,14 +153,4 @@ enum WatchNoteRequest: Equatable, Sendable {
         guard let ask = dictation.ask() else { return .nothing }
         return .dictate(ask: ask)
     }
-}
-
-/// What a tap on the Action button does. A JARVIS call holds the wrist, whether ringing, taken
-/// here or followed from the phone, and nothing is dictated over it.
-enum WatchControlAction: Equatable, Sendable {
-    case dictate
-    case nothing
-
-    /// `onCall`: the Watch holds a call, ringing or live.
-    static func forTap(onCall: Bool) -> WatchControlAction { onCall ? .nothing : .dictate }
 }

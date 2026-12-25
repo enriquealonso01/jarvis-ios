@@ -199,6 +199,70 @@ final class PhoneWatchLinkTests: XCTestCase {
         XCTAssertFalse(methods(host).contains("session.create"), "A message in the chat the Watch showed, never a new chat")
     }
 
+    func testAQuickReplyReachesItsChatAsPlainText() async throws {
+        let host = BotSocketHost()
+        host.always("session.resume", .init(result: .object(["session_id": .string("runtime-tip")])))
+        host.always("prompt.submit", .init(result: .object(["status": .string("queued")])))
+        let link = PhoneWatchLink(link: nil, makeClient: { BotClient(http: self.wired(host) { _ in nil }) },
+                                  approvals: emptyBox(), calls: idleCalls())
+
+        _ = await link.handle(.voiceNote(WatchVoiceNote(id: "n-1", transcript: "Go ahead", session: chat, isSpoken: false)))
+        let submit = try XCTUnwrap(host.requests.first { $0["method"].text == "prompt.submit" })
+        XCTAssertEqual(submit["params"]["text"].text, "Go ahead", "Tapped, not spoken: no voice note's marker")
+    }
+
+    // MARK: Reading a chat
+
+    private func row(_ id: Double, _ role: String, _ text: String) -> BotJSON {
+        .object(["id": .number(id), "role": .string(role), "content": .string(text), "timestamp": .number(1_794_500_000 + id)])
+    }
+
+    func testAChatIsReadAsThePhoneShowsItInPlainWordsWithWhetherJarvisIsWorking() async throws {
+        let host = BotSocketHost()
+        host.always("session.active_list", .init(result: .object(["sessions": .array([
+            .object(["id": .string("s-7"), "session_key": .string("tip"), "status": .string("working")])])])))
+        let rows: [BotJSON] = [row(1, "user", "🎤 ship it"), row(2, "tool", "{}"),
+                               row(3, "assistant", "## Shipped\n**Build 121** is up.\nMEDIA:/root/shot.png")]
+        let connection = wired(host) { request in
+            request.url?.path == "/api/sessions/tip/messages" ? .json(200, .object(["messages": .array(rows)])) : nil
+        }
+        let link = PhoneWatchLink(link: nil, makeClient: { BotClient(http: connection) }, approvals: emptyBox(), calls: idleCalls())
+
+        guard case .chat(let read)? = await link.handle(.readChat(chat)) else { return XCTFail("A chat") }
+        XCTAssertNil(read.failure)
+        XCTAssertEqual(read.isWorking, true)
+        XCTAssertEqual(read.messages.map(\.role), [.owner, .jarvis], "Tool rows are the phone's to show")
+        XCTAssertEqual(read.messages.map(\.text), ["ship it", "Shipped\nBuild 121 is up."])
+        XCTAssertEqual(read.messages.first?.at, Date(timeIntervalSince1970: 1_794_500_001))
+        XCTAssertFalse(methods(host).contains("session.resume"), "Reading attaches this phone to nothing")
+    }
+
+    func testAChatThatCannotBeReadSaysWhyInsteadOfLookingEmpty() async {
+        let signedOut = PhoneWatchLink(link: nil, makeClient: { nil }, approvals: emptyBox(), calls: idleCalls())
+        guard case .chat(let read)? = await signedOut.handle(.readChat(chat)) else { return XCTFail("A chat") }
+        XCTAssertNotNil(read.failure)
+
+        let host = BotSocketHost()
+        host.always("session.active_list", .init(result: .object(["sessions": .array([])])))
+        let connection = wired(host) { request in
+            request.url?.path == "/api/sessions/tip/messages" ? .json(404, .object([:])) : nil
+        }
+        let link = PhoneWatchLink(link: nil, makeClient: { BotClient(http: connection) }, approvals: emptyBox(), calls: idleCalls())
+        guard case .chat(let gone)? = await link.handle(.readChat(chat)) else { return XCTFail("A chat") }
+        XCTAssertNotNil(gone.failure)
+    }
+
+    func testARichBlockReachesTheWristAsItsPlainWords() {
+        let reply = """
+            Pick one:
+            ```jarvis-rich
+            {"blocks": [{"id": "b1", "type": "poll", "props": {}, "fallbackText": "Ship now or wait?"}]}
+            ```
+            - Now is fine.
+            """
+        XCTAssertEqual(PhoneWatchLink.plainWords(reply), "Pick one:\nShip now or wait?\nNow is fine.")
+    }
+
     func testANoteTheHostDidNotTakeIsNotReportedAsSent() async throws {
         let host = BotSocketHost()
         host.always("session.resume", .init(result: .object(["session_id": .string("runtime-tip")])))

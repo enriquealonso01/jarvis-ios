@@ -11,6 +11,8 @@ enum Screen: Hashable {
     case requests
     case request(String)
     case note
+    /// The marked chat.
+    case chat
     case call
     case settings
 }
@@ -35,6 +37,8 @@ final class WatchModel {
 
     private static let selectedKey = "watch.selectedSession"
     private static let tokenKey = "watch.pushToken"
+    private static let chatKey = "watch.chat"
+    private static let readsAloudKey = "watch.readsAnswersAloud"
     private static let sleepAwareKey = "watch.sleepAware"
     private static let readinessDayKey = "watch.readiness.day"
     private static let readinessWordKey = "watch.readiness.word"
@@ -55,6 +59,8 @@ final class WatchModel {
     @ObservationIgnored private var dictation = WatchDictationRequest()
     @ObservationIgnored private var dictationTask: Task<Void, Never>?
     @ObservationIgnored private var settlingTask: Task<Void, Never>?
+    /// Reads the marked chat on a cadence while its screen shows.
+    @ObservationIgnored private var chatLoop: Task<Void, Never>?
     /// What the Smart Stack widget was last told, so an unchanged count costs WidgetKit no reload.
     @ObservationIgnored private var widgetStatus: WatchWidgetStatus?
 
@@ -77,7 +83,23 @@ final class WatchModel {
     var selectedSessionID: String? { selectedSession?.id }
     /// The Watch's PushKit token, once APNs gave one.
     private(set) var pushToken: String?
-    var stack: [Screen] = []
+    var stack: [Screen] = [] {
+        // The chat is read only while its screen is the last: a back swipe writes the stack too.
+        didSet { if (stack.last == .chat) != (oldValue.last == .chat) { chatShowing(stack.last == .chat) } }
+    }
+    /// The marked chat as it was last read. Kept across launches, so it opens at once.
+    private(set) var chat: WatchChat?
+    /// Why the last read of the chat brought nothing, in one line.
+    private(set) var chatFailure: String?
+    /// What became of a quick reply that did not go as hoped.
+    private(set) var chatNotice: String?
+    /// The wait for JARVIS's answer to the last thing sent to the marked chat from here.
+    private(set) var answerWait: WatchAnswerWait?
+    /// The quick reply on its way to the phone.
+    private var replyOnItsWay: String?
+    let speaker = WatchSpeaker()
+    /// "Read answers aloud": what Ask JARVIS brings back is spoken by itself. On by default.
+    private(set) var readsAnswersAloud: Bool
     /// The note on its confirm screen: its words, and what became of a send.
     var noteFlow = WatchNoteFlow()
     /// The number of the latest ask for the note screen (`openNote`). The screen watches it: a
@@ -108,6 +130,7 @@ final class WatchModel {
         outbox = WatchVoiceNoteOutbox.load(from: outboxURL) ?? WatchVoiceNoteOutbox()
         selectedSession = defaults.data(forKey: Self.selectedKey).flatMap { try? JSONDecoder().decode(WatchSession.self, from: $0) }
         pushToken = defaults.string(forKey: Self.tokenKey)
+        readsAnswersAloud = defaults.object(forKey: Self.readsAloudKey) as? Bool ?? true
         sleepAware = defaults.bool(forKey: Self.sleepAwareKey)
         readinessDay = defaults.string(forKey: Self.readinessDayKey)
         let isToday = readinessDay == WatchReadiness.dayKey(for: Date())
@@ -116,6 +139,8 @@ final class WatchModel {
         // A word the phone never took is worth saying on the day it was read for only: kept
         // from yesterday, it would be said this morning and taken for today's.
         pendingReadiness = isToday ? defaults.string(forKey: Self.readinessPendingKey).flatMap(WatchReadiness.init(rawValue:)) : nil
+        let kept = defaults.data(forKey: Self.chatKey).flatMap { try? JSONDecoder().decode(WatchChat.self, from: $0) }
+        chat = kept?.sessionID == selectedSession?.id ? kept : nil
     }
 
     // MARK: Lifecycle
@@ -127,7 +152,7 @@ final class WatchModel {
         link.onMessage = { [weak self] message in self?.receive(message) }
         link.onReachability = { [weak self] reachable in self?.reachabilityChanged(reachable) }
         link.activate()
-        WatchControlOpener.wire { [weak self] in self?.controlTapped() }
+        WatchControlOpener.wire { [weak self] target in self?.open(target.link) }
         publishWidgetStatus()
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
     }
@@ -138,14 +163,17 @@ final class WatchModel {
     /// No snapshot yet, and one may still be on its way: the home shows a spinner, not "no data".
     var isWaitingForPhone: Bool { !hasSnapshot && (isReachable || !linkReady) }
 
-    /// The app came to the front: read now, and again on a cadence, while it shows.
+    /// The app came to the front: read now, and again on a cadence, while it shows. The marked
+    /// chat is read along with it, for Home's card and the widget; its own screen reads faster.
     func becameActive() {
+        if stack.last == .chat { startChatLoop() }
         guard poll == nil else { return }
         poll = Task { [weak self] in
             await self?.readToday()
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.greetOrFetch()
+                if self.stack.last != .chat { await self.readChat() }
                 try? await Task.sleep(for: Self.pollInterval)
             }
         }
@@ -154,6 +182,8 @@ final class WatchModel {
     func wentBackground() {
         poll?.cancel()
         poll = nil
+        chatLoop?.cancel()
+        chatLoop = nil
     }
 
     private func reachabilityChanged(_ reachable: Bool) {
@@ -162,6 +192,8 @@ final class WatchModel {
         Task {
             await greetOrFetch()
             await sendHeldNotes()
+            // A chat opened cold waits for this moment to be read.
+            if stack.last == .chat { restartChatLoop() }
             await sendReadiness()
         }
     }
@@ -220,7 +252,8 @@ final class WatchModel {
                 pendingReadiness = nil
                 saveReadiness()
             }
-        case .hello, .fetch, .voiceNote, .answer, .call, .readiness: break
+        case .chat(let chat): take(chat)
+        case .hello, .fetch, .voiceNote, .answer, .call, .readiness, .readChat: break
         }
     }
 
@@ -229,8 +262,10 @@ final class WatchModel {
         signedIn = snapshot.signedIn
         sessions = snapshot.sessions
         // The marked chat stays marked, with the phone's newer title; one that is gone makes
-        // room for the first on the list.
-        let marked = sessions.first { $0.id == selectedSessionID } ?? sessions.first
+        // room for the first on the list. Not while it is on screen, where a reply tapped would go
+        // to a chat the owner is not reading, nor when the phone could not read the list at all.
+        let keepsMark = stack.last == .chat || (signedIn && sessions.isEmpty)
+        let marked = sessions.first { $0.id == selectedSessionID } ?? (keepsMark ? selectedSession : sessions.first)
         if marked != selectedSession { select(marked, quietly: true) }
         // A poll snapshot that arrived while a note was being written can leave no chat marked:
         // Send follows it, instead of staying live with nowhere for the note to go.
@@ -263,10 +298,11 @@ final class WatchModel {
 
     // MARK: Smart Stack widget
 
-    /// Tells the Smart Stack widget what waits: the counts go into the App Group's defaults it
-    /// reads, and WidgetKit is asked to reload it when they changed.
+    /// Tells the Smart Stack widget what waits, and JARVIS's last line in the marked chat: they go
+    /// into the App Group's defaults it reads, and WidgetKit is asked to reload it on a change.
     private func publishWidgetStatus() {
-        let status = WatchWidgetStatus(requests: store.requests.count, notesWaiting: outbox.notes.count)
+        let status = WatchWidgetStatus(requests: store.requests.count, notesWaiting: outbox.notes.count,
+                                       chatTitle: selectedSession?.title ?? "", lastLine: chat?.lastLine ?? "")
         guard status != widgetStatus else { return }
         widgetStatus = status
         status.save(to: WatchWidgetStatus.sharedDefaults())
@@ -285,24 +321,19 @@ final class WatchModel {
 
     // MARK: Entry points
 
-    /// The Action button's control: straight into a note, unless a call holds the wrist.
-    func controlTapped() {
-        switch WatchControlAction.forTap(onCall: WatchCallCenter.shared.tracked != nil) {
-        case .nothing: break
-        case .dictate: openNote()
-        }
-    }
-
-    /// Where the Smart Stack widget's tap lands: the requests when some wait, else the quick
-    /// note, on the microphone. With no chat marked a note has nowhere to go, so the tap lands
-    /// on home, where one is picked. A JARVIS call holds the wrist, as it does for the Action
-    /// button: nothing opens under it, and the tap is not kept for after it.
+    /// Where a tap from outside the app lands: the Smart Stack widget's, the Action button's, or a
+    /// Shortcut's. With no chat marked a note has nowhere to go and there is no chat to read, so
+    /// the tap lands on home, where one is picked. While a JARVIS call holds the wrist nothing
+    /// opens under it, and the tap is not kept for after it.
     func open(_ target: WatchDeepLink?) {
         guard let target = target?.opening(onCall: WatchCallCenter.shared.tracked != nil) else { return }
         switch target {
         case .requests: stack = [.requests]
         case .note:
             if !openNote() { stack = [] }
+        case .ask:
+            if !openNote(asking: true) { stack = [] }
+        case .chat: stack = selectedSession == nil ? [] : [.chat]
         case .home: stack = []
         }
     }
@@ -311,7 +342,9 @@ final class WatchModel {
 
     /// Marks the chat a note goes to, and keeps it for the next launch.
     func select(_ session: WatchSession?, quietly: Bool = false) {
+        if session?.id != selectedSessionID { forgetChat() }
         selectedSession = session
+        publishWidgetStatus()
         if let session, let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: Self.selectedKey) }
         else { defaults.removeObject(forKey: Self.selectedKey) }
         if !quietly { WKInterfaceDevice.current().play(.click) }
@@ -319,10 +352,10 @@ final class WatchModel {
 
     /// Opens the note screen for a tap that asks for one: the mic button, the Action button, a
     /// widget's tap. `WatchNoteRequest` says what the tap does with the note already on the flow,
-    /// which depends on whether the screen is the one showing. False, and nothing opens, when no
-    /// chat is marked.
+    /// which depends on whether the screen is the one showing. `asking` is Ask JARVIS: the words go
+    /// as soon as they are spoken. False, and nothing opens, when no chat is marked.
     @discardableResult
-    func openNote() -> Bool {
+    func openNote(asking: Bool = false) -> Bool {
         switch WatchNoteRequest.resolve(hasChat: selectedSession != nil, note: noteFlow,
                                         screenUp: stack.last == .note, dictation: &dictation) {
         case .nowhere:
@@ -333,8 +366,10 @@ final class WatchModel {
             pushNoteScreen()
             return true
         case .dictate(let ask):
+            speaker.stop()
             WKInterfaceDevice.current().play(.start)
             noteFlow = WatchNoteFlow()
+            noteFlow.isAsk = asking
             noteRequest = ask
             pushNoteScreen()
             return true
@@ -394,10 +429,14 @@ final class WatchModel {
     }
 
     /// The system dictation's words. Nothing dictated, or its own cancel, closes the screen with
-    /// no draft.
+    /// no draft. Ask JARVIS sends them at once.
     private func dictated(_ words: String?) {
         dictation.answered()
-        if !noteFlow.dictated(words) { closeNote() }
+        guard noteFlow.dictated(words) else {
+            closeNote()
+            return
+        }
+        if noteFlow.isAsk { sendNote() }
     }
 
     /// Sends the note through the phone. A phone out of reach keeps it; otherwise the screen
@@ -405,6 +444,7 @@ final class WatchModel {
     func sendNote() {
         guard let session = selectedSession, noteFlow.send() else { return }
         let note = WatchVoiceNote(transcript: noteFlow.trimmed, session: session)
+        let isAsk = noteFlow.isAsk
         guard isReachable else {
             keep(note)
             return
@@ -412,7 +452,7 @@ final class WatchModel {
         Task {
             do {
                 let reply: WatchMessage? = try await link.send(.voiceNote(note))
-                settled(with: Self.sentOutcome(reply))
+                settled(note, isAsk: isAsk, with: Self.sentOutcome(reply))
             } catch {
                 keep(note)
             }
@@ -422,13 +462,15 @@ final class WatchModel {
     /// Cancel on the note screen: the draft is dropped and the list is back.
     func cancelNote() { closeNote() }
 
-    /// What the phone said about the note on its confirm screen.
-    private func settled(with outcome: WatchSendOutcome) {
+    /// What the phone said about the note on its confirm screen. One that went opens its chat,
+    /// where the answer will show.
+    private func settled(_ note: WatchVoiceNote, isAsk: Bool, with outcome: WatchSendOutcome) {
         switch outcome {
         case .sent:
             noteFlow.sent()
             WKInterfaceDevice.current().play(.success)
-            settleThenClose()
+            waitForAnswer(to: note, readsAloud: isAsk && readsAnswersAloud)
+            settleThenClose(showingChat: note.session.id == selectedSessionID)
         case .failed(let reason):
             // The words stay, with the phone's reason, to be changed and sent again.
             noteFlow.refused(reason)
@@ -439,13 +481,16 @@ final class WatchModel {
         }
     }
 
-    /// How the send went stays on screen a moment, then the screen closes on its own.
-    private func settleThenClose() {
+    /// How the send went stays on screen a moment, then the screen closes on its own, onto the
+    /// chat it went to or whatever was under it.
+    private func settleThenClose(showingChat: Bool = false) {
         dictationTask?.cancel()
         settlingTask = Task { [weak self] in
             try? await Task.sleep(for: Self.noteSettlesFor)
-            guard !Task.isCancelled else { return }
-            self?.closeNote()
+            guard !Task.isCancelled, let self else { return }
+            let isUp = self.stack.last == .note
+            self.closeNote()
+            if showingChat, isUp, self.stack.last != .chat { self.stack.append(.chat) }
         }
     }
 
@@ -507,7 +552,10 @@ final class WatchModel {
             guard isReachable else { return }
             do {
                 let reply: WatchMessage? = try await link.send(.voiceNote(note))
-                flushed(id: note.id, outcome: Self.sentOutcome(reply))
+                let outcome = Self.sentOutcome(reply)
+                flushed(id: note.id, outcome: outcome)
+                // On its chat's screen, the owner is there for the answer.
+                if outcome == .sent, stack.last == .chat { waitForAnswer(to: note, readsAloud: false) }
             } catch {
                 // Out of reach again: the rest stay kept.
                 return
@@ -521,6 +569,179 @@ final class WatchModel {
             return .failed(String(localized: "The note was not sent."))
         }
         return outcome
+    }
+
+    // MARK: The chat
+
+    /// The owner's message while the chat does not hold it yet: on its way, or not saved yet.
+    var pendingMessage: String? { replyOnItsWay ?? answerWait?.unsaved(in: chat) }
+
+    var isSendingReply: Bool { replyOnItsWay != nil }
+
+    /// JARVIS is on a turn in the marked chat, whoever asked for it.
+    var isJarvisWorking: Bool { answerWait?.phase == .waiting || chat?.isWorking == true }
+
+    /// Opens a chat to read it, which also marks it as the one notes go to; without one, the
+    /// marked chat.
+    func openChat(_ session: WatchSession? = nil) {
+        if let session { select(session) }
+        if stack.last != .chat { stack.append(.chat) }
+    }
+
+    /// Another chat is marked: nothing of the last one shows under its title.
+    private func forgetChat() {
+        speaker.stop()
+        chat = nil
+        chatFailure = nil
+        chatNotice = nil
+        answerWait = nil
+        defaults.removeObject(forKey: Self.chatKey)
+    }
+
+    private func chatShowing(_ isShowing: Bool) {
+        chatLoop?.cancel()
+        chatLoop = nil
+        if isShowing {
+            startChatLoop()
+        } else {
+            speaker.stop()
+            chatNotice = nil
+        }
+    }
+
+    private func restartChatLoop() {
+        chatLoop?.cancel()
+        chatLoop = nil
+        startChatLoop()
+    }
+
+    /// Reads the chat now and again while its screen shows: every few seconds while the owner
+    /// waits for an answer, else as often as the snapshot. Each read wakes the iPhone app, so
+    /// nothing is asked once the screen is gone.
+    private func startChatLoop() {
+        guard chatLoop == nil else { return }
+        chatLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.readChat()
+                let isWaiting = self.answerWait?.phase == .waiting
+                try? await Task.sleep(for: isWaiting ? WatchAnswerWait.interval : Self.pollInterval)
+            }
+        }
+    }
+
+    /// One read of the marked chat through the phone. A read that brings nothing leaves the
+    /// last one on screen, with the reason.
+    private func readChat() async {
+        // Reachability is not known before the link finished activating.
+        await link.whenActivated()
+        guard let session = selectedSession else { return }
+        guard isReachable else {
+            chatNotRead(String(localized: "iPhone not in reach."))
+            return
+        }
+        do {
+            let reply: WatchMessage? = try await link.send(.readChat(session))
+            guard session.id == selectedSessionID else { return }
+            // An iPhone on an older build does not know the question and answers nothing.
+            guard case .chat(let chat)? = reply else {
+                chatNotRead(String(localized: "The phone did not answer."))
+                return
+            }
+            take(chat)
+        } catch {
+            guard session.id == selectedSessionID else { return }
+            chatNotRead(String(localized: "iPhone not in reach."))
+        }
+    }
+
+    private func chatNotRead(_ reason: String) {
+        chatFailure = reason
+        answerWait?.missed(now: Date())
+    }
+
+    /// The phone's reading of the marked chat: shown, kept, and looked at for the answer the
+    /// owner waits for. New words are felt on the wrist; the answer to Ask JARVIS is read aloud.
+    private func take(_ incoming: WatchChat) {
+        guard incoming.sessionID == selectedSessionID else { return }
+        if let failure = incoming.failure {
+            chatNotRead(failure)
+            return
+        }
+        chatFailure = nil
+        if incoming != chat {
+            chat = incoming
+            if let data = try? JSONEncoder().encode(incoming) { defaults.set(data, forKey: Self.chatKey) }
+            publishWidgetStatus()
+        }
+        guard let news = answerWait?.read(incoming, now: Date()) else { return }
+        if news.isNew { WKInterfaceDevice.current().play(.notification) }
+        if news.isAnswer, answerWait?.readsAloud == true, stack.last == .chat { readAloud(news.message) }
+    }
+
+    /// The owner sent something to the marked chat: from here the chat's screen waits for what
+    /// JARVIS says to it.
+    private func waitForAnswer(to note: WatchVoiceNote, readsAloud: Bool) {
+        guard note.session.id == selectedSessionID else { return }
+        chatNotice = nil
+        answerWait = WatchAnswerWait(sent: note.transcript, sessionID: note.session.id, chat: chat, at: Date(),
+                                     readsAloud: readsAloud)
+        if stack.last == .chat { restartChatLoop() }
+    }
+
+    /// Sends one of the chat's one-tap answers. Out of reach it waits with the notes.
+    func sendQuickReply(_ words: String) {
+        guard let session = selectedSession, replyOnItsWay == nil else { return }
+        WKInterfaceDevice.current().play(.click)
+        chatNotice = nil
+        let note = WatchVoiceNote(transcript: words, session: session, isSpoken: false)
+        guard isReachable else {
+            keepReply(note)
+            return
+        }
+        replyOnItsWay = words
+        Task {
+            do {
+                let reply: WatchMessage? = try await link.send(.voiceNote(note))
+                replyOnItsWay = nil
+                switch Self.sentOutcome(reply) {
+                case .sent:
+                    WKInterfaceDevice.current().play(.success)
+                    waitForAnswer(to: note, readsAloud: false)
+                case .failed(let reason):
+                    WKInterfaceDevice.current().play(.failure)
+                    chatNotice = reason
+                }
+            } catch {
+                replyOnItsWay = nil
+                keepReply(note)
+            }
+        }
+    }
+
+    private func keepReply(_ note: WatchVoiceNote) {
+        let isKept = outbox.enqueue(note)
+        if isKept { persistOutbox() }
+        chatNotice = isKept
+            ? String(localized: "iPhone not in reach — kept, sending when it is.")
+            : String(localized: "iPhone not in reach — too many notes are waiting.")
+        WKInterfaceDevice.current().play(isKept ? .notification : .failure)
+    }
+
+    /// The speaker button: reads the message, or stops reading it.
+    func toggleReading(_ message: WatchChatMessage) {
+        if speaker.speakingID == message.id { speaker.stop() } else { readAloud(message) }
+    }
+
+    /// Nothing is spoken over a JARVIS call.
+    private func readAloud(_ message: WatchChatMessage) {
+        guard WatchCallCenter.shared.tracked == nil else { return }
+        speaker.speak(message)
+    }
+
+    func setReadsAnswersAloud(_ on: Bool) {
+        readsAnswersAloud = on
+        defaults.set(on, forKey: Self.readsAloudKey)
     }
 
     // MARK: Sleep

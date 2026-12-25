@@ -29,7 +29,13 @@ final class WatchWireTests: XCTestCase {
          .answerResult(requestID: "box:A-1", choiceID: "approve", outcome: .uncertain("No verdict")),
          .callState(.idle), .callState(live),
          .readiness(.rested, day: "2026-12-21"), .readiness(.unknown, day: nil),
-         .readinessResult(sent: true), .readinessResult(sent: false)]
+         .readinessResult(sent: true), .readinessResult(sent: false),
+         .voiceNote(WatchVoiceNote(id: "n-2", transcript: "Yes", session: session, createdAt: Self.date, isSpoken: false)),
+         .readChat(session),
+         .chat(WatchChat(sessionID: "tip", messages: [
+            WatchChatMessage(id: "tip/row-1", role: .owner, text: "ship it", at: Self.date),
+            WatchChatMessage(id: "tip/row-2", role: .jarvis, text: String(repeating: "a", count: 2_000), at: nil)], isWorking: true)),
+         .chat(WatchChat(sessionID: "tip", failure: "JARVIS could not be reached."))]
     }
 
     func testEveryMessageSurvivesTheTripThroughWatchConnectivity() {
@@ -81,6 +87,23 @@ final class WatchWireTests: XCTestCase {
         XCTAssertNil(WatchMessage(dictionary: ["type": "teleport"]))
         XCTAssertNil(WatchMessage(dictionary: ["type": 7]))
         XCTAssertNil(WatchMessage(dictionary: ["nope": 1]))
+    }
+
+    func testAChatFromANewerPhoneIsReadOrDroppedNeverFatal() {
+        let bare: [String: Any] = ["type": "chat", "chat": ["sessionID": "tip", "colour": "cyan"]]
+        XCTAssertEqual(WatchMessage(dictionary: bare), .chat(WatchChat(sessionID: "tip")), "What it does not say reads as nothing")
+        let stranger: [String: Any] = ["type": "chat", "chat": ["sessionID": "tip", "messages": [["id": "1", "role": "oracle"]]]]
+        XCTAssertNil(WatchMessage(dictionary: stranger), "A speaker this build has no name for is not shown as anyone else")
+        XCTAssertNil(WatchMessage(dictionary: ["type": "readChat"]), "No chat named: nothing to read")
+    }
+
+    func testANoteFromAWatchThatDoesNotSayReadsAsSpoken() throws {
+        var note = WatchMessage.voiceNote(WatchVoiceNote(id: "n-1", transcript: "Yes", session: session, isSpoken: false)).dictionary
+        var body = try XCTUnwrap(note["voiceNote"] as? [String: Any])
+        body["spoken"] = nil
+        note["voiceNote"] = body
+        guard case .voiceNote(let read)? = WatchMessage(dictionary: note) else { return XCTFail("A note") }
+        XCTAssertTrue(read.isSpoken)
     }
 
     func testASleepWordThisBuildHasNoNameForReadsAsUnknownNotDropped() {
