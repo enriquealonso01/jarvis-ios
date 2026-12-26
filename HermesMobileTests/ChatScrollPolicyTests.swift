@@ -3,6 +3,13 @@ import XCTest
 @testable import HermesMobile
 
 final class ChatScrollPolicyTests: XCTestCase {
+    /// A second message in the host's queue makes its strip taller, over the end of the chat.
+    func testAGrownQueueScrollsOnlyAReaderAtTheEnd() {
+        XCTAssertTrue(ChatScrollPolicy.followsGrownInset(from: 80, to: 130, isFollowing: true))
+        XCTAssertFalse(ChatScrollPolicy.followsGrownInset(from: 80, to: 130, isFollowing: false))
+        XCTAssertFalse(ChatScrollPolicy.followsGrownInset(from: 130, to: 80, isFollowing: true))
+    }
+
     func testCompletionJumpRemembersReaderTakeoverAfterFollowingRearms() {
         var run = ChatCompletionScrollPolicy()
         run.begin(streamID: "run", isFollowing: true)

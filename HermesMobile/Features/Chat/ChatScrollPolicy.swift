@@ -37,6 +37,12 @@ enum ChatScrollPolicy {
         shouldFollowLatestMessage && !isDisclosureSettling ? .bottom : nil
     }
 
+    /// Whether the transcript scrolls to its end because something above the composer grew over
+    /// it. A reader up in history stays, and a shrink uncovers rather than hides.
+    static func followsGrownInset(from old: CGFloat, to new: CGFloat, isFollowing: Bool) -> Bool {
+        isFollowing && new > old
+    }
+
     /// Distance (pt) from the bottom within which the scroll-to-bottom button
     /// stays hidden while idle.
     static let bottomDetectionThreshold: CGFloat = 80

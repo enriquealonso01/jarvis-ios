@@ -1916,6 +1916,8 @@ struct ChatView: View {
         HermesQueueStrip(items: viewModel.hostQueue) { item in
             Task { await viewModel.removeFromHostQueue(item) }
         }
+        // Clear of the composer's edge, which the stack's own gap only just reaches.
+        .padding(.bottom, 6)
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { height in
@@ -2093,6 +2095,7 @@ struct ChatView: View {
             liveTokensPerSecond: viewModel.liveTokensPerSecond,
             activeStreamRecoveryState: viewModel.activeStreamRecoveryState,
             clarificationPromptID: requestInsetID,
+            hostQueueHeight: viewModel.hostQueue.isEmpty ? 0 : queueStripHeight,
             hidesRunStatusAccessibility: activeRunStatusPresentation != nil,
             showsThinkingAndToolCards: thinkingAndToolCards.showsCards,
             workingRowStartedAt: workingRowStartedAt,

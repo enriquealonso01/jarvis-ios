@@ -120,6 +120,7 @@ struct HermesQueueStrip: View {
                     Text(verbatim: item.text)
                         .font(.footnote)
                         .lineLimit(2)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         onRemove(item)
@@ -142,9 +143,10 @@ struct HermesQueueStrip: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 11)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 4)
             }
         }
+        .padding(.bottom, 4)
         .chatTimelineAccessorySurface(
             fallbackMaterial: .regularMaterial,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)

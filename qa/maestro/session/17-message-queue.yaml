@@ -25,6 +25,8 @@ name: 17 message queue strip remove and stop
       id: queue.remove
       index: 1
     timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 4000
 - takeScreenshot: 17-two-waiting-${LOOK}
 - tapOn:
     id: queue.remove
@@ -51,4 +53,9 @@ name: 17 message queue strip remove and stop
     notVisible: Waiting to send
     timeout: 30000
 - assertVisible: Later book the meeting room.*
+- extendedWaitUntil:
+    visible: Camera
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 4000
 - takeScreenshot: 17-queue-ran-${LOOK}

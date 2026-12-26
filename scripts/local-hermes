@@ -167,6 +167,7 @@ def chat_script(messages):
     if "offer a specialist" in prompt.lower():
         return completion(OFFER)
     if prompt.lower().startswith("later"):
+        time.sleep(3)  # as a model would: two turns in one instant outrun the chat's scrolling
         return completion("That one is done too.")
     if "long job" not in prompt.lower():
         return None

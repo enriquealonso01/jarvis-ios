@@ -45,6 +45,8 @@ struct ChatTranscriptView: View {
     /// The pending clarification's id. The card itself is pinned above the
     /// composer by `ChatView`; the transcript only follows its arrival.
     let clarificationPromptID: String?
+    /// Height of the host's queue above the composer; 0 while nothing waits in it.
+    let hostQueueHeight: CGFloat
     let hidesRunStatusAccessibility: Bool
     let showsThinkingAndToolCards: Bool
     /// Start date for the "Working for" tail row; nil hides the row.
@@ -310,6 +312,12 @@ struct ChatTranscriptView: View {
                     // the latest content above it for a reader who was following.
                     guard clarificationPromptID != nil, isFollowingLatestContent else { return }
                     releasingHold { onScrollToBottom(proxy) }
+                }
+                .onChange(of: hostQueueHeight) { old, new in
+                    // The same for a message added to the host's queue.
+                    guard ChatScrollPolicy.followsGrownInset(from: old, to: new, isFollowing: isFollowingLatestContent)
+                    else { return }
+                    releasingHold { onScrollToLatestContent(proxy, true) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                     if isScrolledNearBottom {
