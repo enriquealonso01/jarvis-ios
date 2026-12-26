@@ -1,0 +1,26 @@
+appId: com.enriquecodes.jarvis
+# JARVIS offers a specialist with a button. A tap opens a new chat in its Profile that starts from
+# the brief, and the old chat keeps "Continued in iOS Builder".
+name: 20 continue with a specialist
+---
+- runFlow:
+    file: ../lib/new-chat.yaml
+    env:
+      TEXT: Please offer a specialist
+- extendedWaitUntil:
+    visible: Continue with iOS Builder
+    timeout: 60000
+- assertNotVisible: .*cut off on small phones.*
+- takeScreenshot: 20-continue-button-${LOOK}
+- tapOn: Continue with iOS Builder
+- extendedWaitUntil:
+    visible: I have the brief.*
+    timeout: 60000
+- takeScreenshot: 20-specialist-chat-${LOOK}
+- swipe:
+    start: 0%,50%
+    end: 75%,50%
+- extendedWaitUntil:
+    visible: Continued in iOS Builder
+    timeout: 15000
+- takeScreenshot: 20-continued-in-${LOOK}

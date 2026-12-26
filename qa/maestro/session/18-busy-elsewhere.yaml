@@ -1,0 +1,24 @@
+appId: com.enriquecodes.jarvis
+# The host refuses a message while the web app works on the chat (4090 busy_elsewhere): one line
+# says so and the text stays in the composer. Camera is there only while the composer is empty.
+name: 18 busy in the web app keeps the text
+---
+- runFlow:
+    file: ../lib/new-chat.yaml
+    env:
+      TEXT: Later is fine
+- extendedWaitUntil:
+    visible: That one is done too.*
+    timeout: 60000
+- extendedWaitUntil:
+    visible: Camera
+    timeout: 15000
+- tapOn: Ask anything.*
+- inputText: Is this chat busy elsewhere
+- tapOn: Send
+- extendedWaitUntil:
+    visible: JARVIS is working on this chat from the web app, so your message was not sent.*
+    timeout: 15000
+- assertNotVisible: Camera
+- takeScreenshot: 18-busy-elsewhere-${LOOK}
+- runFlow: ../lib/empty-composer.yaml

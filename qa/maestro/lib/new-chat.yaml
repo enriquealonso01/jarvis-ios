@@ -1,0 +1,33 @@
+appId: com.enriquecodes.jarvis
+# Launches the app, opens a new chat and sends TEXT as its first message.
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Settings
+    timeout: 30000
+# New Session stays disabled while the list still shows cached rows after launch.
+- retry:
+    maxRetries: 3
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - tapOn: New Session
+      - tapOn:
+          text: General
+          optional: true
+      - extendedWaitUntil:
+          visible: Ask anything.*
+          timeout: 10000
+- runFlow: empty-composer.yaml
+- tapOn: Ask anything.*
+- inputText: ${TEXT}
+- tapOn: Send
+# The one-time notification offer hides the transcript until it is answered.
+- extendedWaitUntil:
+    visible: Want a notification.*
+    timeout: 6000
+    optional: true
+- tapOn:
+    text: Not now
+    optional: true

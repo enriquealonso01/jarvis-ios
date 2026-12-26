@@ -127,14 +127,15 @@ enum JarvisBotRouter {
         }
     }
 
+    /// Maestro's stub bridge (`JarvisCallEndpoints.qaBridgeOverride`) answers for the box in a Debug build.
     private static var reachesTheBox: Bool {
-        testBridge != nil || JarvisBotRouting.asksTheBox(at: JarvisServer.address)
+        testBridge != nil || JarvisCallEndpoints.qaBridgeOverride != nil || JarvisBotRouting.asksTheBox(at: JarvisServer.address)
     }
 
     private static func post(_ route: String, _ body: Data) async throws -> (Int, Data) {
         if let testBridge { return try await testBridge(route, body) }
-        let token = try await JarvisVoiceAuth.shared.validAccessToken()
-        var request = URLRequest(postTo: JarvisServer.address.appendingPathComponent("bridge/\(route)"))
+        let token = JarvisCallEndpoints.qaBridgeOverride == nil ? try await JarvisVoiceAuth.shared.validAccessToken() : "qa-stub"
+        var request = URLRequest(postTo: JarvisCallEndpoints.bridge.appendingPathComponent(route))
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.httpBody = body

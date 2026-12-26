@@ -10,7 +10,13 @@ name: iOS v3 Maestro QA
 on:
   pull_request:
     branches: [v3]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      journeys:
+        description: "all, or only the message journeys (16 to 20) in light and dark"
+        type: choice
+        options: [all, session]
+        default: all
 
 permissions:
   contents: read
@@ -23,13 +29,14 @@ jobs:
   maestro:
     runs-on: xcode-27
     # Fifteen journeys and their one retry took 65 minutes on a slow runner (run 47021333155,
-    # cancelled while it collected its evidence), so the lane has 80.
-    timeout-minutes: 80
+    # cancelled while it collected its evidence), and the message journeys add about ten.
+    timeout-minutes: 95
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       APP_ID: com.enriquecodes.jarvis
       HERMES_PORT: "9199"
       MAESTRO_CLI_NO_ANALYTICS: "1"
+      JOURNEYS: ${{ inputs.journeys || 'all' }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -52,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p qa-out
-          nohup python3 scripts/local-hermes --port "$HERMES_PORT" --keep-home > qa-out/local-hermes.log 2>&1 &
+          nohup python3 scripts/local-hermes --port "$HERMES_PORT" --jarvis --keep-home > qa-out/local-hermes.log 2>&1 &
           echo $! > /tmp/local-hermes.pid
           for i in $(seq 1 240); do
             if curl -fsS "http://127.0.0.1:$HERMES_PORT/api/status" > qa-out/status.json 2>/dev/null; then
@@ -140,10 +147,12 @@ jobs:
         continue-on-error: true
         run: |
           cd qa-out
+          FLOWS="$GITHUB_WORKSPACE/qa/maestro"
+          [ "$JOURNEYS" = session ] && FLOWS="$FLOWS/01-sign-in.yaml"
           maestro --device "${{ steps.env.outputs.udid }}" test \
             --format junit --output "$GITHUB_WORKSPACE/qa-out/report.xml" \
             --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro" \
-            "$GITHUB_WORKSPACE/qa/maestro"
+            "$FLOWS"
 
       # A journey that failed gets one more try on its own before the lane calls it failed. The
       # 3-core runner stalls the stub host often enough (a lost confirmation, a dropped socket)
@@ -169,6 +178,7 @@ jobs:
       # file and one document changing (qa/fixtures/documents/feed.sh), then drive the screen.
       - name: Seed documents and run the Documents journey
         id: documents
+        if: env.JOURNEYS == 'all'
         continue-on-error: true
         run: |
           bash qa/fixtures/documents/feed.sh "$HOME/JARVIS-Files/documents" 900 > qa-out/documents-feed.log 2>&1 &
@@ -190,6 +200,7 @@ jobs:
       # the flow answers one. Runs after the others, so the stub's state is untouched until now.
       - name: Run the Approvals journey
         id: approvals
+        if: env.JOURNEYS == 'all'
         continue-on-error: true
         run: |
           curl -fsS "http://127.0.0.1:9198/bridge/approvals" | python3 -m json.tool | head -12
@@ -199,6 +210,34 @@ jobs:
             --format junit --output "$GITHUB_WORKSPACE/qa-out/report-approvals.xml" \
             --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro-approvals" \
             "$GITHUB_WORKSPACE/qa/maestro/approvals/13-approvals.yaml"
+
+      # Message status, the host's queue, busy elsewhere, Undo on a moved chat and Continue with a
+      # specialist (flows 16 to 20). They need the stub bridge, which answers the routing too, so they
+      # run after the journeys that expect no bridge. A failed one gets the same second try.
+      - name: Run the message journeys
+        id: session
+        continue-on-error: true
+        run: |
+          UDID="${{ steps.env.outputs.udid }}"
+          xcrun simctl spawn "$UDID" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
+          cd qa-out
+          STATUS=0
+          LOOKS=light
+          [ "$JOURNEYS" = session ] && LOOKS="light dark"
+          for LOOK in $LOOKS; do
+            xcrun simctl ui "$UDID" appearance "$LOOK"
+            for FLOW in "$GITHUB_WORKSPACE"/qa/maestro/session/*.yaml; do
+              NAME="$(basename "$FLOW" .yaml)-$LOOK"
+              for TRY in 1 2; do
+                maestro --device "$UDID" test -e LOOK="$LOOK" --format junit \
+                  --output "$GITHUB_WORKSPACE/qa-out/report-session-$NAME-$TRY.xml" \
+                  --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro-session/$NAME-$TRY" "$FLOW" && break
+                [ "$TRY" = 2 ] && { echo "FINAL-FAILED: $NAME"; STATUS=1; }
+              done
+            done
+          done
+          xcrun simctl ui "$UDID" appearance light
+          exit "$STATUS"
 
       - name: Collect evidence
         if: always()
@@ -214,6 +253,7 @@ jobs:
           echo "---- JUnit (retries) ----"; cat qa-out/maestro-retry/*.xml 2>/dev/null || true
           echo "---- JUnit (documents) ----"; cat qa-out/report-documents.xml || true
           echo "---- JUnit (approvals) ----"; cat qa-out/report-approvals.xml || true
+          echo "---- JUnit (messages) ----"; cat qa-out/report-session-*.xml || true
           # Stop the host, then keep its logs: local-hermes prints the kept home on exit.
           kill "$(cat /tmp/local-hermes.pid)" 2>/dev/null || true
           for i in $(seq 1 15); do grep -q "Kept the Hermes home at" qa-out/local-hermes.log && break; sleep 1; done
@@ -226,7 +266,7 @@ jobs:
       - name: Voice-note hit-test probe
         id: probe
         continue-on-error: true
-        if: always()
+        if: always() && env.JOURNEYS == 'all'
         run: |
           grep -h "probe:" qa-out/app.log | sed 's/^.*JarvisClientLog] //' | sort -u > qa-out/probe.txt || true
           cat qa-out/probe.txt
@@ -247,5 +287,5 @@ jobs:
       # A journey that passed its retry does not fail the lane; one that failed twice, or a first
       # pass whose retry step did not finish green for any reason, does.
       - name: Fail if any journey failed
-        if: (steps.maestro.outcome == 'failure' && steps.retry.outcome != 'success') || steps.documents.outcome == 'failure' || steps.approvals.outcome == 'failure' || steps.probe.outcome == 'failure'
+        if: (steps.maestro.outcome == 'failure' && steps.retry.outcome != 'success') || steps.documents.outcome == 'failure' || steps.approvals.outcome == 'failure' || steps.session.outcome == 'failure' || steps.probe.outcome == 'failure'
         run: exit 1

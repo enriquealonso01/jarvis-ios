@@ -1,0 +1,54 @@
+appId: com.enriquecodes.jarvis
+# Messages the host queues for the next turn wait in a strip above the composer. One can be taken
+# out, a Stop keeps the rest, and after the next message the rest runs. scripts/local-hermes
+# --jarvis queues what starts with "Later".
+name: 17 message queue strip remove and stop
+---
+- runFlow:
+    file: ../lib/new-chat.yaml
+    env:
+      TEXT: Start the very long job
+- extendedWaitUntil:
+    visible: Working on the long job.*
+    timeout: 60000
+- tapOn: Ask anything.*
+- inputText: Later send the summary
+- tapOn: Steer active response
+- extendedWaitUntil:
+    visible: Waiting to send
+    timeout: 15000
+- tapOn: Ask anything.*
+- inputText: Later book the meeting room for Thursday and tell everyone who is coming
+- tapOn: Steer active response
+- extendedWaitUntil:
+    visible:
+      id: queue.remove
+      index: 1
+    timeout: 15000
+- takeScreenshot: 17-two-waiting-${LOOK}
+- tapOn:
+    id: queue.remove
+    index: 0
+- extendedWaitUntil:
+    notVisible: Later send the summary
+    timeout: 15000
+- assertVisible: Later book the meeting room.*
+- takeScreenshot: 17-one-removed-${LOOK}
+- tapOn: Stop response
+- extendedWaitUntil:
+    visible: Camera
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: Stop response
+    timeout: 30000
+- assertVisible: Waiting to send
+- assertVisible: Later book the meeting room.*
+- takeScreenshot: 17-after-stop-${LOOK}
+- tapOn: Ask anything.*
+- inputText: Later is fine, go on
+- tapOn: Send
+- extendedWaitUntil:
+    notVisible: Waiting to send
+    timeout: 30000
+- assertVisible: Later book the meeting room.*
+- takeScreenshot: 17-queue-ran-${LOOK}

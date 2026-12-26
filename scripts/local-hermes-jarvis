@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""`hermes`, with the message handling JARVIS's host adds to the pinned release. Test only.
+
+`scripts/local-hermes --jarvis` starts it with the pinned install's Python. The release lacks what
+the app shows on JARVIS's host (`docs/agents/bots.md`), so this adds a stand-in for it:
+
+- `session.steer` names the message (`message_id`, `action`), and `steer.applied` follows at the
+  moment the message becomes part of what the model reads. The steering itself is the release's own.
+- A message sent during a turn that starts with "Later" is queued instead (`action: queue`).
+- The queue keeps its messages apart, each with an id: in a snapshot's `queued.items` and in
+  `session.queue {session_id, remove?}`. A Stop keeps it, and it then waits for the next message.
+- `prompt.submit` of a text that says "busy elsewhere" is refused with 4090 `busy_elsewhere`.
+
+Who decides differs on the real host (a plugin, not the text); the wire is the same.
+"""
+
+import sys
+import time
+import uuid
+
+from hermes_cli.main import main
+from tui_gateway import server
+from agent import agent_runtime_helpers, prompt_builder
+
+BUSY_ELSEWHERE = "This chat is working in another app. Your message was not sent."
+# Messages given to a running turn that its model has not read yet: (session id, message id, text).
+unread = []
+
+
+def new_id():
+    return "m-" + uuid.uuid4().hex[:12]
+
+
+def waiting(session):
+    entries = [entry for entry in (session.get("queued_prompt"), *(session.get("queued_prompts") or [])) if entry]
+    for entry in entries:
+        entry.setdefault("queue_id", new_id())
+    return entries
+
+
+def view(session):
+    return [{"id": entry["queue_id"], "text": str(entry.get("text") or ""),
+             "attachments": len(entry.get("image_paths") or [])} for entry in waiting(session)]
+
+
+def applied(sid, message_id, kind, text):
+    stored = str((server._sessions.get(sid) or {}).get("session_key") or sid)
+    server._emit("steer.applied", sid, {"message_id": message_id, "kind": kind, "text_chars": len(text),
+                                        "applied_at": time.time(), "stored_session_id": stored})
+
+
+def enqueue(session, text, transport, image_paths=None, turn_author=None, message_id=None):
+    """One entry per message. A steer nobody read comes back here at the end of its turn, with its id."""
+    for item in [item for item in unread if item[2] == text and server._sessions.get(item[0]) is session]:
+        unread.remove(item)
+        message_id = message_id or item[1]
+    entry = {"queue_id": message_id or new_id(), "text": text, "transport": transport,
+             **({"image_paths": list(image_paths)} if image_paths else {}),
+             **({"turn_author": turn_author} if turn_author else {})}
+    server._ac_set_queue(session, waiting(session) + [entry])
+
+
+def snapshot(session):
+    items = view(session)
+    return {"user": items[0]["text"], "items": items} if items else None
+
+
+release_steer_row = prompt_builder.steer_user_row
+
+
+def steer_row(text):
+    """The release writes a steer into the model's messages here, and nowhere else."""
+    row = release_steer_row(text)
+    for item in [item for item in unread if item[2] in text]:
+        unread.remove(item)
+        applied(item[0], item[1], "steer", item[2])
+    return row
+
+
+release_interrupt = server._interrupt_session_turn
+
+
+def interrupt(sid, session, **options):
+    with session["history_lock"]:
+        kept = waiting(session)
+        session["_queue_held"] = bool(kept)
+    result = release_interrupt(sid, session, **options)
+    with session["history_lock"]:
+        server._ac_set_queue(session, kept + waiting(session))
+    return result
+
+
+release_drain = server._drain_queued_prompt
+
+
+def drain(rid, sid, session):
+    if session.get("_queue_held"):
+        return False
+    session["_starting_entry"] = next(iter(waiting(session)), None)
+    return release_drain(rid, sid, session)
+
+
+release_ticker = server._start_usage_ticker
+
+
+def ticker(sid, agent, *arguments, **options):
+    """Runs right before a turn's prompt goes to the agent: a queued one is read now."""
+    entry = (server._sessions.get(sid) or {}).pop("_starting_entry", None)
+    if entry:
+        applied(sid, entry["queue_id"], "queued", str(entry.get("text") or ""))
+    return release_ticker(sid, agent, *arguments, **options)
+
+
+release_handlers = {name: server._methods[name] for name in ("session.steer", "prompt.submit")}
+
+
+def steer(rid, params):
+    session = server._sessions.get(str(params.get("session_id") or ""))
+    text = str(params.get("text") or "").strip()
+    if not session or not session.get("running") or not text:
+        return release_handlers["session.steer"](rid, params)
+    message_id = new_id()
+    if text.lower().startswith("later"):
+        with session["history_lock"]:
+            enqueue(session, text, server.current_transport() or session.get("transport"), message_id=message_id)
+        return server._ok(rid, {"status": "queued", "text": text, "action": "queue", "message_id": message_id})
+    item = (str(params["session_id"]), message_id, text)
+    unread.append(item)
+    reply = release_handlers["session.steer"](rid, params)
+    if (reply.get("result") or {}).get("status") != "queued":
+        unread.remove(item)
+        return reply
+    reply["result"].update(action="steer", message_id=message_id)
+    return reply
+
+
+def submit(rid, params):
+    session = server._sessions.get(str(params.get("session_id") or ""))
+    text = str(params.get("text") or "")
+    if session and "busy elsewhere" in text.lower():
+        return server._err(rid, 4090, BUSY_ELSEWHERE, {"reason": "busy_elsewhere"})
+    if session and not session.get("running"):
+        session["_queue_held"] = False
+        session["_starting_entry"] = None
+    before = {entry["queue_id"] for entry in waiting(session)} if session else set()
+    reply = release_handlers["prompt.submit"](rid, params)
+    if session and (reply.get("result") or {}).get("status") == "queued":
+        added = [entry["queue_id"] for entry in waiting(session) if entry["queue_id"] not in before]
+        if added:
+            reply["result"]["message_id"] = added[-1]
+    return reply
+
+
+def queue(rid, params):
+    session = server._sessions.get(str(params.get("session_id") or ""))
+    if session is None:
+        return server._err(rid, 4001, "session not found")
+    with session["history_lock"]:
+        if remove := params.get("remove"):
+            server._ac_set_queue(session, [entry for entry in waiting(session) if entry["queue_id"] != remove])
+        return server._ok(rid, {"items": view(session), "kept": True})
+
+
+# The gateway's handlers look these up in the server module when they run (tui_gateway/method_ctx.py).
+server._enqueue_prompt = enqueue
+server._queued_prompt_snapshot = snapshot
+server._interrupt_session_turn = interrupt
+server._drain_queued_prompt = drain
+server._start_usage_ticker = ticker
+prompt_builder.steer_user_row = agent_runtime_helpers.steer_user_row = steer_row
+server._methods.update({"session.steer": steer, "prompt.submit": submit, "session.queue": queue})
+
+if __name__ == "__main__":
+    sys.exit(main())

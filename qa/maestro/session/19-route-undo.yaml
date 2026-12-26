@@ -1,0 +1,36 @@
+appId: com.enriquecodes.jarvis
+# The stub bridge sends a message that says iOS to the ios Profile: the chat opens there with
+# "Opened in iOS Builder" and Undo, which moves the same message to a new general chat.
+name: 19 opened in a specialist with undo
+---
+- runFlow:
+    file: ../lib/new-chat.yaml
+    env:
+      TEXT: Fix the iOS sign-in screen, a long job
+- extendedWaitUntil:
+    visible: Opened in iOS Builder
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: route.undo
+    timeout: 15000
+- extendedWaitUntil:
+    visible: Working on the long job.*
+    timeout: 60000
+- takeScreenshot: 19-opened-in-${LOOK}
+- tapOn:
+    id: route.undo
+- extendedWaitUntil:
+    notVisible: Opened in iOS Builder
+    timeout: 15000
+- extendedWaitUntil:
+    visible: Working on the long job.*
+    timeout: 60000
+- assertVisible: Fix the iOS sign-in screen, a long job.*
+- assertNotVisible:
+    id: route.undo
+- takeScreenshot: 19-after-undo-${LOOK}
+- tapOn: Stop response
+- extendedWaitUntil:
+    visible: Camera
+    timeout: 30000

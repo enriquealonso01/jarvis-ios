@@ -1,0 +1,28 @@
+appId: com.enriquecodes.jarvis
+# A message sent while JARVIS works reads Sent, then Read by JARVIS once the host says the model
+# has it (steer.applied), and the answer comes below it. Needs scripts/local-hermes --jarvis.
+name: 16 message status sent then read
+---
+- runFlow:
+    file: ../lib/new-chat.yaml
+    env:
+      TEXT: Start the long job
+- extendedWaitUntil:
+    visible: Working on the long job.*
+    timeout: 60000
+- tapOn: Ask anything.*
+- inputText: Also check the second page
+- tapOn: Steer active response
+- extendedWaitUntil:
+    visible: Sent.*
+    timeout: 15000
+- takeScreenshot: 16-sent-${LOOK}
+- extendedWaitUntil:
+    visible: Read by JARVIS.*
+    timeout: 90000
+- assertNotVisible: Sent
+- takeScreenshot: 16-read-${LOOK}
+- extendedWaitUntil:
+    visible: The long job is finished, with your extra message in it.*
+    timeout: 60000
+- takeScreenshot: 16-answered-${LOOK}

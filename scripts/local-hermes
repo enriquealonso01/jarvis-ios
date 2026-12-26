@@ -8,7 +8,12 @@ touches a real host. Every turn goes: "Let me run a quick check.", then a
 "The command returned: <first line of the result>." Approving really runs that
 command on this Mac. A prompt that mentions a plan instead writes a three-step
 plan with `todo_list` and stops with two steps open; one that says finish
-completes them all (the chat's plan strip between turns, Maestro flow 11).
+completes them all (the chat's plan strip between turns, Maestro flow 11). One
+that says "long job" works for 45 seconds without asking for anything (a "very long job" for 150), and one
+that says "offer a specialist" answers with a "Continue with" button.
+
+--jarvis adds what JARVIS's own host does with a message sent during a turn, and a second
+Profile, `ios` (`scripts/local-hermes-jarvis`; Maestro flows 16 to 20).
 
 The first run clones the commit on line 1 of HERMES_AGENT_TESTED_SHA into
 ~/Library/Caches/hermex-local-hermes/<sha>/ and installs it with uv; later runs
@@ -21,9 +26,11 @@ It also serves a stub of the JARVIS push bridge's Approvals routes on a second l
 `POST /bridge/approvals/register`, with two pending requests in different projects (one an action
 with an input box). A decision moves the request to Recent. It never checks a signature, but a
 decision without one is refused (400), so a regression that stops signing fails the Maestro flow. A
-Debug build reaches it through the `JarvisBridgeAddress` default (Maestro flow 13).
+Debug build reaches it through the `JarvisBridgeAddress` default (Maestro flow 13). The same stub
+answers `POST /bridge/route` (a message that says "iOS" belongs to `ios`), `/bridge/route/undo` and
+`/bridge/continue`, in the shapes of `server/push_bridge/main.py`.
 
-Usage: scripts/local-hermes [--port 9199] [--bridge-port 9198] [--keep-home]
+Usage: scripts/local-hermes [--port 9199] [--bridge-port 9198] [--jarvis] [--keep-home]
 Stop it with Ctrl-C. It stops only the process group it started, never a
 process found by name (so never `hermes dashboard --stop`).
 """
@@ -64,6 +71,23 @@ COMMAND = 'python3 -c "print(1)"'
 # The plan turns (flow 11): "plan ..." writes these with the first done and the second in
 # progress, so the turn ends with steps open; "finish ..." completes them all.
 PLAN_STEPS = ("Read the thread", "Draft the replies", "Send them")
+# "long job": long enough to send a message or two into the turn and look at the result, then a
+# pause before the answer to look at the message once it was read.
+LONG_JOB_SECONDS, VERY_LONG_JOB_SECONDS = 45, 150
+AFTER_STEER_SECONDS = 12
+STEER_MARKER = "[OUT-OF-BAND USER MESSAGE"
+# The specialist --jarvis adds: its Profile, its title, and the seed `/bridge/continue` answers.
+SPECIALIST = "ios"
+SPECIALIST_TITLE = "iOS Builder"
+SEED = "Continue from another chat. Brief: "
+OFFER = """This one belongs with the iOS Builder.
+
+```jarvis-rich
+%s
+```""" % json.dumps({"blocks": [{
+    "id": "offer", "type": "buttonGroup",
+    "props": {"buttons": [{"id": "continue-in:" + SPECIALIST, "label": "Continue with iOS Builder", "kind": "submit"}]},
+    "fallbackText": "The sign-in screen is cut off on small phones. Make it scroll."}]})
 READY_TIMEOUT = 120
 # Loopback requests never go through a configured HTTP proxy.
 LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -125,6 +149,37 @@ def plan_request(messages):
     return None
 
 
+def message_text(message):
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return str(content or "")
+
+
+def chat_script(messages):
+    """The answer of the message journeys (flows 16 to 20), or None for any other prompt. The turn
+    follows its own prompt: a message steered into it is a user row too, and carries the marker."""
+    users = [message_text(m) for m in messages if isinstance(m, dict) and m.get("role") == "user"]
+    prompt = next((text for text in reversed(users) if STEER_MARKER not in text), "")
+    last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
+    if prompt.startswith(SEED):
+        return completion("I have the brief. I start with the sign-in screen.")
+    if "offer a specialist" in prompt.lower():
+        return completion(OFFER)
+    if prompt.lower().startswith("later"):
+        return completion("That one is done too.")
+    if "long job" not in prompt.lower():
+        return None
+    if last.get("role") == "user" and STEER_MARKER not in message_text(last):
+        seconds = VERY_LONG_JOB_SECONDS if "very long job" in prompt.lower() else LONG_JOB_SECONDS
+        return completion("Working on the long job.", tool_call_id="call_%d" % len(messages),
+                          arguments={"command": "sleep %d" % seconds, "timeout": seconds + 30})
+    if STEER_MARKER in message_text(last):
+        time.sleep(AFTER_STEER_SECONDS)
+        return completion("The long job is finished, with your extra message in it.")
+    return completion("The long job is finished.")
+
+
 def tool_names(body):
     return {tool.get("function", {}).get("name") for tool in body.get("tools") or [] if isinstance(tool, dict)}
 
@@ -157,6 +212,8 @@ def stub_reply(body):
     last = messages[-1] if messages and isinstance(messages[-1], dict) else {}
     if not body.get("tools"):
         return 200, completion("OK.")
+    if scripted := chat_script(messages):
+        return 200, scripted
     plan = plan_request(messages) if "todo_list" in tool_names(body) else None
     if plan and last.get("role") == "user":
         finishing = plan == "finish"
@@ -210,9 +267,9 @@ class StubHandler(BaseHTTPRequestHandler):
         pass
 
 
-def make_home(stub_port):
-    """A fresh temporary HERMES_HOME wired to the stub. config.yaml is written as
-    JSON, which is valid YAML, so no YAML library is needed."""
+def make_home(stub_port, specialist=None):
+    """A fresh temporary HERMES_HOME wired to the stub, with `specialist` as a second Profile when
+    given. config.yaml is written as JSON, which is valid YAML, so no YAML library is needed."""
     home = Path(tempfile.mkdtemp(prefix="hermex-local-hermes-"))
     (home / "workspace").mkdir()
     config = {
@@ -229,7 +286,9 @@ def make_home(stub_port):
         # model calls it by name (flow 11), so every tool stays eager.
         "tools": {"tool_search": {"enabled": "off"}},
     }
-    (home / "config.yaml").write_text(json.dumps(config, indent=2) + "\n")
+    for folder in [home] + ([home / "profiles" / specialist] if specialist else []):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "config.yaml").write_text(json.dumps(config, indent=2) + "\n")
     (home / "install_id").write_text(INSTALL_ID + "\n")
     return home
 
@@ -361,7 +420,8 @@ def interrupt(signum, frame):
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
-    """The push bridge's Approvals routes, for Maestro flow 13. Paths may carry the `/bridge` prefix."""
+    """The push bridge's Approvals routes, for Maestro flow 13, and the routes that move a chat to a
+    specialist, for flows 19 and 20. Paths may carry the `/bridge` prefix."""
 
     lock = threading.Lock()
     pending = None
@@ -410,6 +470,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if route == "/approvals/register":
             print("bridge: register " + ",".join(sorted(body)), file=sys.stderr, flush=True)
             return self.send_json(200, {"ok": True, "alert_registered": "alert_token" in body, "key_fingerprint": "stub"})
+        if route in ("/route", "/route/undo", "/continue"):
+            print("bridge: %s %s" % (route, json.dumps(body)[:300]), file=sys.stderr, flush=True)
+            return self.send_json(*self.specialist_reply(route, body))
         match = re.fullmatch(r"/approvals/([^/]+)/decision", route)
         if not match:
             return self.send_json(404, {"detail": "not found"})
@@ -429,6 +492,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
             print("bridge: %s %s" % (body["decision"], item["id"]), file=sys.stderr, flush=True)
             self.send_json(200, {"ok": True, "repeat": False, "item": item})
 
+    @staticmethod
+    def specialist_reply(route, body):
+        if route == "/route":
+            moves = "ios" in str(body.get("text") or "").lower()
+            return 200, {"profile": SPECIALIST if moves else "general", "confidence": 0.95 if moves else 0.2,
+                         "reason": "stub", "title": SPECIALIST_TITLE if moves else None}
+        if not body.get("chat_id"):
+            return 400, {"detail": "chat_id is required"}
+        if route == "/route/undo":
+            return 200, {"undone": True}
+        if body.get("to_role") != SPECIALIST or not body.get("brief"):
+            return 422, {"detail": "unknown specialist, or nothing to hand over"}
+        return 200, {"profile": SPECIALIST, "title": SPECIALIST_TITLE, "seed_message": SEED + str(body["brief"])}
+
     def send_json(self, status, body):
         data = json.dumps(body).encode()
         self.send_response(status)
@@ -445,6 +522,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=9199, help="loopback port for Hermes (default 9199)")
     parser.add_argument("--bridge-port", type=int, default=9198, help="loopback port for the stub push bridge (default 9198)")
+    parser.add_argument("--jarvis", action="store_true", help="add JARVIS's own message handling and the ios Profile")
     parser.add_argument("--keep-home", action="store_true", help="keep the temporary HERMES_HOME on exit")
     args = parser.parse_args(argv)
 
@@ -459,11 +537,12 @@ def main(argv=None):
     threading.Thread(target=stub.serve_forever, daemon=True).start()
     bridge = ThreadingHTTPServer(("127.0.0.1", args.bridge_port), BridgeHandler)
     threading.Thread(target=bridge.serve_forever, daemon=True).start()
-    home = make_home(stub.server_address[1])
+    home = make_home(stub.server_address[1], SPECIALIST if args.jarvis else None)
+    command = [str(hermes.parent / "python"), str(REPO / "scripts" / "local-hermes-jarvis")] if args.jarvis else [str(hermes)]
     process = None
     try:
         process = subprocess.Popen(
-            [str(hermes), "serve", "--host", "127.0.0.1", "--port", str(args.port)],
+            command + ["serve", "--host", "127.0.0.1", "--port", str(args.port)],
             cwd=home / "workspace", env=server_env(home, os.environ),
             stdin=subprocess.DEVNULL, start_new_session=True,
         )

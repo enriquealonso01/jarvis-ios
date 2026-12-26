@@ -65,6 +65,27 @@ class StubModelTests(unittest.TestCase):
              "content": tool_result(exit_code=-1, error="BLOCKED: the user denied it.\nDo not retry.", status="blocked")}]})
         self.assertEqual(choice["message"]["content"], "The command returned: BLOCKED: the user denied it.")
 
+    def test_a_message_steered_into_the_long_job_is_not_a_new_prompt(self):
+        prompt = {"role": "user", "content": "Start the long job"}
+        first = self.answer({"tools": TOOLS, "messages": [prompt]})
+        self.assertEqual(json.loads(first["message"]["tool_calls"][0]["function"]["arguments"])["command"], "sleep 45")
+        steer = {"role": "user", "content": local.STEER_MARKER + " a direct message]\nLater, page two"}
+        with patch.object(local.time, "sleep"):
+            last = self.answer({"tools": TOOLS, "messages": [
+                prompt, {"role": "tool", "tool_call_id": "call_1", "content": tool_result()}, steer]})
+        self.assertNotIn("tool_calls", last["message"])
+        self.assertIn("your extra message", last["message"]["content"])
+
+    def test_the_specialist_button_hands_over_its_brief(self):
+        offer = self.answer({"tools": TOOLS, "messages": [{"role": "user", "content": "Please offer a specialist"}]})
+        block = json.loads(offer["message"]["content"].split("```jarvis-rich\n")[1].split("\n```")[0])["blocks"][0]
+        role = block["props"]["buttons"][0]["id"].removeprefix("continue-in:")
+        status, reply = local.BridgeHandler.specialist_reply(
+            "/continue", {"chat_id": "c1", "to_role": role, "brief": block["fallbackText"]})
+        self.assertEqual((status, reply["profile"]), (200, local.SPECIALIST))
+        started = self.answer({"tools": TOOLS, "messages": [{"role": "user", "content": reply["seed_message"]}]})
+        self.assertIn("I have the brief", started["message"]["content"])
+
     def test_a_plan_prompt_writes_a_plan_and_stops_with_steps_open(self):
         choice = self.answer({"tools": PLAN_TOOLS, "messages": [{"role": "user", "content": "Plan the replies"}]})
         self.assertEqual(choice["finish_reason"], "tool_calls")
