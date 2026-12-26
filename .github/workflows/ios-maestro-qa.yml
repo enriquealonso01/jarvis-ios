@@ -84,14 +84,23 @@ jobs:
 
       - name: Boot simulator, install, point at local Hermes
         id: env
+        timeout-minutes: 30
         run: |
           set -euo pipefail
+          # Spotlight indexes the new simulator's files just as it boots.
+          sudo mdutil -a -i off > /dev/null 2>&1 || true
           UDID=$(xcrun simctl list devices available | grep -m1 "iPhone 17 (" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
           APP=$(find /tmp/dd/Build/Products -name "HermesMobile.app" -path "*iphonesimulator*" | head -1)
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           echo "Simulator: $UDID  App: $APP"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          # The first boot leaves the runner overloaded for minutes; let it settle before the app starts.
+          for i in $(seq 1 60); do
+            LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            [ "$LOAD" -lt 40 ] && break
+            echo "load $LOAD after the boot ($i)"; sleep 10
+          done
           xcrun simctl install "$UDID" "$APP"
           # Voice notes (flow 06) record from the microphone; grant it up front (run 39636503109).
           xcrun simctl privacy "$UDID" grant microphone "$APP_ID" || true
@@ -105,7 +114,7 @@ jobs:
           xcrun simctl launch "$UDID" "$APP_ID"
           sleep 8
           xcrun simctl io "$UDID" screenshot qa-out/00-first-launch.png || true
-          maestro --device "$UDID" hierarchy > qa-out/hierarchy-first-launch.json 2>/dev/null || true
+          perl -e 'alarm shift; exec @ARGV' 180 maestro --device "$UDID" hierarchy > qa-out/hierarchy-first-launch.json 2>/dev/null || true
           xcrun simctl terminate "$UDID" "$APP_ID" || true
 
       # The flake hunt (flow 03, and run 39609721211's sign-in): the host's event loop stalls
