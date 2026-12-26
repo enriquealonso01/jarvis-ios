@@ -217,28 +217,27 @@ jobs:
       # run after the journeys that expect no bridge. A failed one gets the same second try.
       - name: Run the message journeys
         id: session
+        timeout-minutes: 45
         continue-on-error: true
         run: |
-          UDID="${{ steps.env.outputs.udid }}"
-          xcrun simctl spawn "$UDID" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
-          cd qa-out
-          STATUS=0
-          LOOKS=light
-          [ "$JOURNEYS" = session ] && LOOKS="light dark"
-          for LOOK in $LOOKS; do
-            xcrun simctl ui "$UDID" appearance "$LOOK"
-            for FLOW in "$GITHUB_WORKSPACE"/qa/maestro/session/*.yaml; do
-              NAME="$(basename "$FLOW" .yaml)-$LOOK"
-              for TRY in 1 2; do
-                maestro --device "$UDID" test -e LOOK="$LOOK" --format junit \
-                  --output "$GITHUB_WORKSPACE/qa-out/report-session-$NAME-$TRY.xml" \
-                  --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro-session/$NAME-$TRY" "$FLOW" && break
-                [ "$TRY" = 2 ] && { echo "FINAL-FAILED: $NAME"; STATUS=1; }
-              done
-            done
-          done
-          xcrun simctl ui "$UDID" appearance light
-          exit "$STATUS"
+          xcrun simctl spawn "${{ steps.env.outputs.udid }}" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
+          [ "$JOURNEYS" = session ] && TRIES=1 || TRIES=2
+          bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light "$TRIES"
+
+      # Uploaded at once: a wedged runner takes everything after it along.
+      - name: Upload the light screenshots
+        if: env.JOURNEYS == 'session'
+        uses: actions/upload-artifact@v7
+        with:
+          name: message-journeys-light
+          path: qa-out/
+
+      - name: Run the message journeys in dark
+        id: session_dark
+        if: env.JOURNEYS == 'session'
+        timeout-minutes: 45
+        continue-on-error: true
+        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" dark
 
       - name: Collect evidence
         if: always()
@@ -288,5 +287,5 @@ jobs:
       # A journey that passed its retry does not fail the lane; one that failed twice, or a first
       # pass whose retry step did not finish green for any reason, does.
       - name: Fail if any journey failed
-        if: (steps.maestro.outcome == 'failure' && steps.retry.outcome != 'success') || steps.documents.outcome == 'failure' || steps.approvals.outcome == 'failure' || steps.session.outcome == 'failure' || steps.probe.outcome == 'failure'
+        if: (steps.maestro.outcome == 'failure' && steps.retry.outcome != 'success') || steps.documents.outcome == 'failure' || steps.approvals.outcome == 'failure' || steps.session.outcome == 'failure' || steps.session_dark.outcome == 'failure' || steps.probe.outcome == 'failure'
         run: exit 1
