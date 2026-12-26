@@ -224,16 +224,66 @@ jobs:
       # Message status, the host's queue, busy elsewhere, Undo on a moved chat and Continue with a
       # specialist (flows 16 to 20). They need the stub bridge, which answers the routing too, so they
       # run after the journeys that expect no bridge. A failed one gets the same second try.
-      - name: Run the message journeys
-        id: session
-        timeout-minutes: 45
-        continue-on-error: true
+      - name: Prepare the message journeys
         run: |
           xcrun simctl spawn "${{ steps.env.outputs.udid }}" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
-          [ "$JOURNEYS" = session ] && TRIES=1 || TRIES=2
-          bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light "$TRIES"
+          nohup bash ci/runner_watch.sh > /dev/null 2>&1 &
 
-      # Uploaded at once: a wedged runner takes everything after it along.
+      - name: Journey 18
+        timeout-minutes: 12
+        continue-on-error: true
+        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "18*" 2>&1 | tee qa-out/journey-18.log
+
+      - name: Upload 18
+        uses: actions/upload-artifact@v7
+        with:
+          name: j18
+          path: qa-out/
+
+      - name: Journey 20
+        timeout-minutes: 12
+        continue-on-error: true
+        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "20*" 2>&1 | tee qa-out/journey-20.log
+
+      - name: Upload 20
+        uses: actions/upload-artifact@v7
+        with:
+          name: j20
+          path: qa-out/
+
+      - name: Journey 16
+        timeout-minutes: 12
+        continue-on-error: true
+        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "16*" 2>&1 | tee qa-out/journey-16.log
+
+      - name: Upload 16
+        uses: actions/upload-artifact@v7
+        with:
+          name: j16
+          path: qa-out/
+
+      - name: Journey 19
+        timeout-minutes: 12
+        continue-on-error: true
+        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "19*" 2>&1 | tee qa-out/journey-19.log
+
+      - name: Upload 19
+        uses: actions/upload-artifact@v7
+        with:
+          name: j19
+          path: qa-out/
+
+      - name: Journey 17
+        timeout-minutes: 12
+        continue-on-error: true
+        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "17*" 2>&1 | tee qa-out/journey-17.log
+
+      - name: Upload 17
+        uses: actions/upload-artifact@v7
+        with:
+          name: j17
+          path: qa-out/
+
       - name: Upload the light screenshots
         if: env.JOURNEYS == 'session'
         uses: actions/upload-artifact@v7
