@@ -115,6 +115,7 @@ jobs:
       # scheduling priority over the simulator, and log the timings and load for the next pass.
       - name: Warm up the local host
         continue-on-error: true
+        timeout-minutes: 15
         run: |
           set +e
           BASE="http://127.0.0.1:$HERMES_PORT"

@@ -14,6 +14,7 @@ the app shows on JARVIS's host (`docs/agents/bots.md`), so this adds a stand-in 
 Who decides differs on the real host (a plugin, not the text); the wire is the same.
 """
 
+from pathlib import Path
 import sys
 import time
 import uuid
@@ -161,14 +162,15 @@ def queue(rid, params):
         return server._ok(rid, {"items": view(session), "kept": True})
 
 
-# The gateway's handlers look these up in the server module when they run (tui_gateway/method_ctx.py).
-server._enqueue_prompt = enqueue
-server._queued_prompt_snapshot = snapshot
-server._interrupt_session_turn = interrupt
-server._drain_queued_prompt = drain
-server._start_usage_ticker = ticker
-prompt_builder.steer_user_row = agent_runtime_helpers.steer_user_row = steer_row
-server._methods.update({"session.steer": steer, "prompt.submit": submit, "session.queue": queue})
-
 if __name__ == "__main__":
+    # The gateway's handlers look these up in the server module when they run (tui_gateway/method_ctx.py).
+    server._enqueue_prompt = enqueue
+    server._queued_prompt_snapshot = snapshot
+    server._interrupt_session_turn = interrupt
+    server._drain_queued_prompt = drain
+    server._start_usage_ticker = ticker
+    prompt_builder.steer_user_row = agent_runtime_helpers.steer_user_row = steer_row
+    server._methods.update({"session.steer": steer, "prompt.submit": submit, "session.queue": queue})
+    # Hermes finds its own command by this name.
+    sys.argv[0] = str(Path(sys.executable).parent / "hermes")
     sys.exit(main())
