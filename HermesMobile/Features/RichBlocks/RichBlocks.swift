@@ -122,6 +122,29 @@ public struct RichBlockAction: Sendable, Equatable, Identifiable, Codable {
 
 // MARK: Action routing (what a tap actually does)
 
+/// The button JARVIS offers a specialist with: its id is `continue-in:<profile>` and the block's
+/// `fallbackText` is the hand-over brief, which is for the specialist and not for the reader.
+public enum RichContinuation {
+    static let idPrefix = "continue-in:"
+
+    public struct Request: Sendable, Equatable {
+        public let role: String
+        public let label: String
+        public let brief: String
+    }
+
+    /// The request a tap on `action` makes; nil for every other button.
+    public static func request(_ action: RichBlockAction, brief: String) -> Request? {
+        guard let role = Self.role(ofActionID: action.id) else { return nil }
+        return Request(role: role, label: action.label, brief: brief)
+    }
+
+    static func role(ofActionID id: String) -> String? {
+        guard id.hasPrefix(idPrefix) else { return nil }
+        return RichBlocks.nonEmpty(id.dropFirst(idPrefix.count).trimmingCharacters(in: .whitespaces))
+    }
+}
+
 /// Pure routing for a tapped rich action. A button never fakes success:
 /// either it opens a vetted http(s) URL, copies text, or sends its label to
 /// JARVIS as the user's next message (the agent round-trip).
@@ -577,7 +600,15 @@ public struct RichBlock: Sendable, Equatable, Identifiable, Codable {
     /// The text a fallback card shows: the block's fallbackText, never empty
     /// (the init guarantees synthesis, this is the read seam for QA).
     public var fallbackDisplayText: String {
-        RichBlocks.nonEmpty(fallbackText) ?? "This content couldn't be displayed."
+        RichBlocks.nonEmpty(plainText) ?? "This content couldn't be displayed."
+    }
+
+    /// The block in plain words: its fallbackText, or the label of a `RichContinuation` button,
+    /// whose fallbackText is not for the reader.
+    public var plainText: String {
+        guard case .buttonGroup(let buttons) = content,
+              let button = buttons.first(where: { RichContinuation.role(ofActionID: $0.id) != nil }) else { return fallbackText }
+        return button.label
     }
 }
 

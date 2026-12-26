@@ -17,8 +17,7 @@ enum HermesCall: Equatable, Sendable {
     /// The surface every session Hermex creates or resumes runs as (#1278). The host picks the
     /// agent's note about the screen it is talking to by this name, and without one it assumes
     /// its terminal UI, whose note tells the agent it cannot send files. The host has no note
-    /// of its own for this name: `HermesREST.platformNote` is the one Hermex keeps in each
-    /// Profile's config.
+    /// of its own for this name: JARVIS's host builds it (`docs/agents/hermes-server.md`).
     static let source = "hermex"
 
     // Profiles
@@ -117,6 +116,10 @@ enum HermesCall: Equatable, Sendable {
     case sessionSteer(sessionID: String, text: String)
     case sessionRedirect(sessionID: String, text: String)
     case sessionInterrupt(sessionID: String)
+    /// The messages waiting for the runtime's next turn, after taking out the one `remove`
+    /// names: `{items: [{id, text, attachments}], kept}`. `kept` is false on a host that holds
+    /// no queue of its own; an older one lacks the method (-32601).
+    case sessionQueue(sessionID: String, remove: String?)
     case fileAttach(sessionID: String, name: String, dataURL: String)
 
     // Side work (#1013): each runs beside the session's turn, even mid-turn, and answers
@@ -310,6 +313,7 @@ enum HermesCall: Equatable, Sendable {
         case .sessionSteer: return "session.steer"
         case .sessionRedirect: return "session.redirect"
         case .sessionInterrupt: return "session.interrupt"
+        case .sessionQueue: return "session.queue"
         case .sessionUndo: return "session.undo"
         case .sessionCompress: return "session.compress"
         case .fileAttach: return "file.attach"
@@ -426,6 +430,10 @@ enum HermesCall: Equatable, Sendable {
             return ["session_id": .string(sessionID), "text": .string(text)]
         case .sessionInterrupt(let sessionID), .commandsCatalog(let sessionID), .subagentList(let sessionID):
             return ["session_id": .string(sessionID)]
+        case .sessionQueue(let sessionID, let remove):
+            var params: [String: BotJSON] = ["session_id": .string(sessionID)]
+            if let remove { params["remove"] = .string(remove) }
+            return params
         case .fileAttach(let sessionID, let name, let dataURL):
             return ["session_id": .string(sessionID), "name": .string(name), "data_url": .string(dataURL)]
         case .approvalRespond(let sessionID, let requestID, let choice):
@@ -542,6 +550,7 @@ enum HermesCall: Equatable, Sendable {
         case .sessionTitle(let sessionID), .commandsCatalog(let sessionID), .subagentList(let sessionID),
              .sessionClose(let sessionID), .sessionUndo(let sessionID), .approvalPending(let sessionID):
             valid = !sessionID.isEmpty
+        case .sessionQueue(let sessionID, let remove): valid = !sessionID.isEmpty && remove?.isEmpty != true
         case .sessionRename(let runtime, let title):
             valid = !runtime.isEmpty && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .sessionDelete(let profile, let storedKey): valid = !profile.isEmpty && !storedKey.isEmpty

@@ -20,7 +20,7 @@ APNs auth: .p8 key + key id + team id are read from the gateway secret scope
 at runtime (file /opt/jarvis-ios-bridge/apns.env, root-only). NEVER in git.
 """
 from __future__ import annotations
-import asyncio, base64, json, os, subprocess, time, uuid, hmac, hashlib, threading
+import asyncio, base64, json, os, subprocess, sys, time, uuid, hmac, hashlib, threading
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -38,6 +38,9 @@ DASH_CONFIG_PATH = Path(os.environ.get("BRIDGE_DASH_CONFIG", "/root/.hermes/conf
 # message of a new default-profile chat (docs/agents/bots.md, "Opened in <Bot>").
 ROUTE_BIN = os.environ.get("BRIDGE_ROUTE_BIN", "/usr/local/bin/jarvis-route")
 ROUTE_TIMEOUT_S = float(os.environ.get("BRIDGE_ROUTE_TIMEOUT_S", "12"))
+# The box's session code. When it is installed and its router is switched on for the app, it answers
+# POST /route instead of the CLI above. Missing, broken or switched off: the CLI answers.
+SESSION_PATH = os.environ.get("JARVIS_SESSION_PATH", "/opt/jarvis-session")
 
 
 _ENV_WRITE_LOCK = threading.Lock()
@@ -952,6 +955,39 @@ async def feedback_list(request: Request, x_bridge_sig: str = Header(default="")
 # Bot routing (the JARVIS profiles rollout, 2026-10-22). The app's first message in a
 # new default-profile chat comes here; the reply names the specialist profile that should
 # own the chat, or "general". Auth: the app's dashboard Bearer or an agent's HMAC sig.
+def _session_api(switch: str = "router"):
+    """The session code's `api` module when `switch` is on for the iPhone app, else None. Never raises."""
+    try:
+        if not os.path.isdir(os.path.join(SESSION_PATH, "jarvis_session")):
+            return None
+        if SESSION_PATH not in sys.path:
+            sys.path.append(SESSION_PATH)
+        from jarvis_session import api
+        return api if api.enabled("hermex", switch) is True else None
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        print(f"[bridge] session code ({switch}) not usable: {type(exc).__name__}", flush=True)
+        return None
+
+
+def _session_route(text: str, current: str, body: dict) -> dict | None:
+    """The session router's answer in this route's reply shape, or None when the CLI should answer.
+    A chat it does not move is `general`, whatever the confidence: the app moves at 0.7, the router
+    decides at its own, higher threshold."""
+    api = _session_api()
+    if api is None:
+        return None
+    chat_id = str(body.get("chat_id") or "")[:120] or None
+    try:
+        data = api.route(text, "hermex", current or "default", chat_id,
+                         attachments=body.get("attachments") is True)
+        moves = data["move"] is True and bool(data["profile"])
+        return {"profile": str(data["profile"]) if moves else "general", "confidence": float(data["confidence"]),
+                "reason": str(data["reason"] or "")[:120], "title": (data["title"] or None) if moves else None}
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        print(f"[bridge] session router failed: {type(exc).__name__}", flush=True)
+        return {"profile": "general", "confidence": 0.0, "reason": "router failed", "title": None}
+
+
 @app.post("/route")
 async def route(request: Request, x_bridge_sig: str = Header(default="")):
     raw = await request.body()
@@ -961,6 +997,9 @@ async def route(request: Request, x_bridge_sig: str = Header(default="")):
     if not text:
         raise HTTPException(status_code=400, detail="route needs text")
     current = str(body.get("profile") or "").strip()[:64]
+    answer = await asyncio.to_thread(_session_route, text, current, body)
+    if answer is not None:
+        return answer
     args = [ROUTE_BIN] + (["--current", current] if current else []) + [text]
     # The router hedges Z.AI and Fireworks and falls back to keywords; a short per-call cap
     # keeps the whole answer inside the app's wait.
@@ -982,6 +1021,62 @@ async def route(request: Request, x_bridge_sig: str = Header(default="")):
         confidence = 0.0
     return {"profile": profile, "confidence": confidence,
             "reason": str(data.get("reason") or "")[:120], "title": data.get("title")}
+
+
+def _session_undo(chat_id: str) -> bool | None:
+    """Tells the session router that its move of this chat was wrong. None: not available."""
+    api = _session_api()
+    if api is None:
+        return None
+    try:
+        return bool(api.route_undo(chat_id))
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        print(f"[bridge] route undo failed: {type(exc).__name__}", flush=True)
+        return None
+
+
+@app.post("/route/undo")
+async def route_undo(request: Request, x_bridge_sig: str = Header(default="")):
+    raw = await request.body()
+    _auth_dual(request, x_bridge_sig, raw)
+    chat_id = str(json.loads(raw or b"{}").get("chat_id") or "").strip()[:120]
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="undo needs chat_id")
+    undone = await asyncio.to_thread(_session_undo, chat_id)
+    if undone is None:
+        raise HTTPException(status_code=503, detail="undo is not available")
+    return {"undone": undone}
+
+
+def _session_continue(chat_id: str, to_role: str, brief: str) -> tuple[int, dict | str]:
+    """(200, the reply), or the status and words of a refusal."""
+    api = _session_api("session")   # the switch that makes JARVIS offer the button
+    if api is None:
+        return 503, "continue is not available"
+    try:
+        data = api.continue_in(chat_id, to_role, brief)
+        if data is None:
+            return 422, "unknown specialist, or nothing to hand over"
+        roles = (api.current_release() or {}).get("roles") or {}
+        title = str((roles.get(data["role"]) or {}).get("title") or data["role"])
+        return 200, {"profile": str(data["profile"]), "title": title, "seed_message": str(data["seed_message"])}
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        print(f"[bridge] continue failed: {type(exc).__name__}", flush=True)
+        return 503, "continue is not available"
+
+
+@app.post("/continue")
+async def continue_in(request: Request, x_bridge_sig: str = Header(default="")):
+    raw = await request.body()
+    _auth_dual(request, x_bridge_sig, raw)
+    body = json.loads(raw or b"{}")
+    chat_id, to_role, brief = (str(body.get(k) or "").strip() for k in ("chat_id", "to_role", "brief"))
+    if not (chat_id and to_role and brief):
+        raise HTTPException(status_code=400, detail="continue needs chat_id, to_role and brief")
+    status, answer = await asyncio.to_thread(_session_continue, chat_id, to_role, brief)
+    if status != 200:
+        raise HTTPException(status_code=status, detail=answer)
+    return answer
 
 
 # ---------------------------------------------------------------------------

@@ -269,14 +269,16 @@ struct MessageBubbleView: View {
     /// they carry no context menu or meta row.
     private var steerBubble: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            Label {
-                Text("Steer")
-                    .font(.caption.weight(.semibold))
-            } icon: {
-                Image(systemName: "wand.and.stars")
-                    .font(.system(size: 11, weight: .semibold))
+            if message.delivery == nil {
+                Label {
+                    Text("Steer")
+                        .font(.caption.weight(.semibold))
+                } icon: {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
 
             if !message.steerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(message.steerText)
@@ -296,11 +298,26 @@ struct MessageBubbleView: View {
                             )
                     )
             }
+
+            if let deliveryText {
+                Label(deliveryText, systemImage: message.delivery == .read ? "checkmark.circle.fill" : "checkmark")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(String(localized: "Steering hint"))
+        .accessibilityLabel(deliveryText ?? String(localized: "Steering hint"))
         .accessibilityValue(message.steerText.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Under a message sent while JARVIS worked, on a host that says when the model has it.
+    private var deliveryText: String? {
+        switch message.delivery {
+        case .sent?: return String(localized: "Sent")
+        case .read?: return String(localized: "Read by JARVIS")
+        case nil: return nil
+        }
     }
 
     private var assistantMessageRow: some View {
@@ -433,6 +450,8 @@ struct MessageBubbleView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // The card's material is translucent, so no solid fade matches it.
                 .environment(\.markdownTableEdgeFadeColor, nil)
+
+            if isLocalNotice { LocalNoticeUndoButton(messageID: message.id) }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
@@ -768,6 +787,40 @@ struct MessageBubbleView: View {
         let content = message.content ?? ""
         guard !textOnly, hidesAttachmentPaths else { return content }
         return MessageAttachment.contentWithoutAttachedFilesMarker(in: content)
+    }
+}
+
+/// The one notice row that can be undone: "Opened in <specialist>".
+struct LocalNoticeUndo {
+    let messageID: String
+    let perform: () -> Void
+}
+
+private struct LocalNoticeUndoKey: EnvironmentKey {
+    static let defaultValue: LocalNoticeUndo? = nil
+}
+
+extension EnvironmentValues {
+    var localNoticeUndo: LocalNoticeUndo? {
+        get { self[LocalNoticeUndoKey.self] }
+        set { self[LocalNoticeUndoKey.self] = newValue }
+    }
+}
+
+/// Its own view, so only notice rows follow the environment value.
+private struct LocalNoticeUndoButton: View {
+    let messageID: String
+    @Environment(\.localNoticeUndo) private var undo
+
+    var body: some View {
+        if let undo, undo.messageID == messageID {
+            Button(String(localized: "Undo"), action: undo.perform)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("route.undo")
+        }
     }
 }
 

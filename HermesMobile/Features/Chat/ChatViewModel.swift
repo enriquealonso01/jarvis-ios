@@ -2882,12 +2882,86 @@ final class ChatViewModel {
     var routedHermesChat: HermesSessionChat?
     @ObservationIgnored private var pendingFirstHermesPrompt: String?
     @ObservationIgnored private var pendingHermesOpeningNotice: String?
+    @ObservationIgnored private var pendingRouteChatID: String?
+    /// This chat's name to the box's router, which keeps one decision for it.
+    @ObservationIgnored private let routeChatID = UUID().uuidString.lowercased()
+
+    /// A move Undo can take back: the id the router knows it by, the message that moved, and the
+    /// "Opened in" row that offers it. Gone once anything more is sent here.
+    struct RouteUndo: Equatable {
+        let chatID: String
+        let prompt: String
+        let noticeID: String
+    }
+    private(set) var routeUndo: RouteUndo?
+
+    /// The chat a "Continue with <specialist>" button opened, which the view pushes on top of
+    /// this one and then clears.
+    var continuedHermesChat: HermesSessionChat?
+    @ObservationIgnored private var isContinuingInSpecialist = false
+
+    /// Undo on "Opened in <specialist>": the message goes to a new general chat instead, which
+    /// is not routed, and the specialist stops working on it.
+    func undoRoute() async {
+        guard let undo = routeUndo, let hermes = hermesTurn else { return }
+        routeUndo = nil
+        // Not sent from here any more, if it was still waiting for a connection.
+        if let chatKey = textOutboxChatKey {
+            for entry in textOutbox.entries(for: chatKey) where entry.text == undo.prompt { textOutbox.remove(id: entry.id) }
+            dropLocalPendingChatIfDrained(chatKey: chatKey)
+        }
+        Task { await JarvisBotRouter.undo(chatID: undo.chatID) }
+        _ = try? await hermes.interrupt()
+        var chat = HermesSessionChat(server: hermes.engine.server, connection: hermes.engine.connection,
+                                     target: .new(profile: JarvisBotRouting.generalProfile))
+        chat.firstPrompt = undo.prompt
+        routedHermesChat = chat
+    }
+
+    /// A tapped "Continue with <specialist>": the box records the hand-over and a new chat in the
+    /// specialist's Profile opens with it. A box that cannot do that gets the button's label as
+    /// the next message, as every other button sends. False leaves the button to tap again.
+    func continueInSpecialist(_ request: RichContinuation.Request) async -> Bool {
+        guard let hermes = hermesTurn, let key = hermes.engine.storedKey else { return await sendRichReply(request.label) }
+        guard !isContinuingInSpecialist else { return false }
+        isContinuingInSpecialist = true
+        defer { isContinuingInSpecialist = false }
+        sendErrorMessage = nil
+        switch await JarvisBotRouter.continueIn(role: request.role, brief: request.brief, chatID: key) {
+        case .open(let profile, let title, let seed):
+            var chat = HermesSessionChat(server: hermes.engine.server, connection: hermes.engine.connection,
+                                         target: .new(profile: profile))
+            chat.firstPrompt = seed
+            let notice = String(localized: "Continued in \(title)")
+            if activeStreamID == nil { appendLocalNoticeMessage(notice) } else { pinLocalNoticeMessage(notice) }
+            continuedHermesChat = chat
+            return true
+        case .unavailable:
+            return await sendRichReply(request.label)
+        case .failed:
+            sendErrorMessage = String(localized: "The specialist's chat could not be opened. Try again.")
+            return false
+        }
+    }
+
+    /// The messages the host holds for this chat's next turns, on a host that keeps them.
+    var hostQueue: [HermesMessageQueue.Item] { hermesTurn?.queue.items ?? [] }
+
+    func removeFromHostQueue(_ item: HermesMessageQueue.Item) async {
+        do {
+            try await hermesTurn?.queue.remove(item.id)
+        } catch {
+            sendErrorMessage = String(localized: "The message could not be removed from the queue. Try again.")
+        }
+    }
 
     /// A routed chat's first message (`HermesSessionChat.firstPrompt`), sent on its first attach.
-    func queueFirstHermesPrompt(_ text: String?, notice: String?) {
+    /// `routeChatID` is the id its move can be undone with.
+    func queueFirstHermesPrompt(_ text: String?, notice: String?, routeChatID: String? = nil) {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         pendingFirstHermesPrompt = text
         pendingHermesOpeningNotice = notice
+        pendingRouteChatID = routeChatID
     }
 
     /// A Hermes prompt is on its way, from its uploads to the host's answer.
@@ -3078,12 +3152,15 @@ final class ChatViewModel {
         isStartingChat = true
         isRoutingFirstPrompt = true
         defer { isStartingChat = false; isRoutingFirstPrompt = false }
-        let reply = await JarvisBotRouter.route(question ?? text, current: profile)
+        // A message with files never gets here: a chat with them is not moved.
+        let reply = await JarvisBotRouter.route(question ?? text, current: profile, chatID: routeChatID,
+                                                hasAttachments: !attachmentCoordinator.pendingAttachments.isEmpty)
         guard let reply, let destination = JarvisBotRouting.destination(reply, current: profile) else { return nil }
         var chat = HermesSessionChat(server: hermes.engine.server, connection: hermes.engine.connection,
                                      target: .new(profile: destination))
         chat.firstPrompt = text
         chat.openingNotice = JarvisBotRouting.notice(for: reply, profile: destination)
+        chat.routeChatID = routeChatID
         return chat
     }
 
@@ -3095,6 +3172,14 @@ final class ChatViewModel {
     /// a failed attach keeps it for the next one and says why nothing was sent.
     private func sendPendingFirstHermesPrompt(_ hermes: HermesChatTurnCoordinator) async {
         guard let text = pendingFirstHermesPrompt else { return }
+        var noticeID: String?
+        // Offered once the message is settled here, sent or queued, so Undo never races it.
+        defer {
+            if let noticeID, let chatID = pendingRouteChatID {
+                routeUndo = RouteUndo(chatID: chatID, prompt: text, noticeID: noticeID)
+            }
+            pendingRouteChatID = nil
+        }
         guard hermes.engine.connectionState == .connected else {
             // Offline-first: the prompt becomes a queued row now — the outbox
             // owns it, the next attach drains it — and the chat's notice, if
@@ -3103,7 +3188,7 @@ final class ChatViewModel {
             pendingFirstHermesPrompt = nil
             if let notice = pendingHermesOpeningNotice {
                 pendingHermesOpeningNotice = nil
-                appendLocalNoticeMessage(notice)
+                noticeID = appendLocalNoticeMessage(notice)
             }
             // The queued row replaces the preview row.
             messages.removeAll { $0.messageId == Self.firstPromptPreviewMessageID }
@@ -3113,7 +3198,7 @@ final class ChatViewModel {
         pendingFirstHermesPrompt = nil
         if let notice = pendingHermesOpeningNotice {
             pendingHermesOpeningNotice = nil
-            appendLocalNoticeMessage(notice)
+            noticeID = appendLocalNoticeMessage(notice)
         }
         // The submit's own row replaces the preview row: it appends its prompt
         // before the network await, and rolls it back on failure below.
@@ -3148,6 +3233,7 @@ final class ChatViewModel {
         // This prompt's own outcome owns the composer from here; a lost answer it may
         // still be holding is superseded (#508).
         heldLostAnswer = nil
+        routeUndo = nil
         sendErrorMessage = nil
         lastError = nil
         // A staging error is stale once the files go; the status line shows the upload and its Cancel.
@@ -3209,7 +3295,9 @@ final class ChatViewModel {
                     : String(localized: "Reconnect to the server to send a message.")
             } else if mode.definitelyRejected(error) {
                 drafts.setBotSubmissionUncertain(false, for: hermes.currentDraftKey)
-                sendErrorMessage = String(localized: "Hermes did not accept this message. Your draft is still here.")
+                sendErrorMessage = error as? BotFailure == .busyElsewhere
+                    ? BotFailure.busyElsewhere.localizedDescription
+                    : String(localized: "Hermes did not accept this message. Your draft is still here.")
             } else {
                 sendErrorMessage = String(localized: "Hermes did not confirm this message. Your draft is still here.")
                 sendErrorIsLostAnswer = true
@@ -3232,13 +3320,19 @@ final class ChatViewModel {
         case .followUpQueued, .redirectQueued:
             // The host runs it as a later turn, whose start shows it.
             rollbackOptimisticMessage(id: promptID)
+        case .messageSent(let id):
+            let isRead = hermes.queue.isRead(id)
+            flushPendingStreamingContent()
+            messages.append(.sentDuringTurn(text, hostID: id, delivery: isRead ? .read : .sent,
+                                            messageId: "local-steer-\(UUID().uuidString)",
+                                            timestamp: Date().timeIntervalSince1970))
+            if isRead { startNewReplyRow() }
         case .guidanceQueued:
             appendLocalSteerEcho(text)
             showSteeringConfirmation(String(localized: "Steering hint delivered."))
         case .redirected:
             // The turn carries on from the new prompt, and the reply after it gets its own row.
-            flushPendingStreamingContent()
-            streamingAssistantMessageID = nil
+            startNewReplyRow()
             messages.append(prompt)
         case .rejected:
             rollbackOptimisticMessage(id: promptID)
@@ -3262,6 +3356,13 @@ final class ChatViewModel {
         // Accepted: the host holds the files now, so their local copies go.
         await attachmentCoordinator.consumeSentAttachments(files)
         return true
+    }
+
+    /// What the running turn says next goes below the message just shown, not into the reply
+    /// above it.
+    private func startNewReplyRow() {
+        flushPendingStreamingContent()
+        streamingAssistantMessageID = nil
     }
 
     /// A prompt's answer was lost: Send waits, and the chat reattaches so the snapshot
@@ -8331,6 +8432,22 @@ extension ChatViewModel: HermesChatTurnDelegate {
         streamingAssistantMessageID = nil
         responseCompletionNeedsTranscriptRefresh = false
         if let prompt {
+            messages.append(HermesChatTurnCoordinator.displayed(ChatMessage(
+                role: "user", content: prompt, timestamp: Date().timeIntervalSince1970,
+                messageId: "local-\(UUID().uuidString)"
+            )))
+        }
+    }
+
+    func hermesMessageWasRead(id: String, prompt: String?) {
+        if let index = messages.lastIndex(where: { $0.hostMessageID == id }) {
+            let echo = messages[index]
+            guard echo.delivery != .read, let rowID = echo.messageId else { return }
+            messages[index] = .sentDuringTurn(echo.content ?? "", hostID: id, delivery: .read,
+                                              messageId: rowID, timestamp: echo.timestamp)
+            startNewReplyRow()
+        } else if let prompt {
+            startNewReplyRow()
             messages.append(HermesChatTurnCoordinator.displayed(ChatMessage(
                 role: "user", content: prompt, timestamp: Date().timeIntervalSince1970,
                 messageId: "local-\(UUID().uuidString)"

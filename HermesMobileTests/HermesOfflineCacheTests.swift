@@ -431,6 +431,118 @@ import XCTest
         XCTAssertEqual(target.openingNotice, "Opened in iOS Builder")
     }
 
+    /// Undo on "Opened in <specialist>": the box hears about it under the id it was asked with,
+    /// the specialist stops, and the same message goes to a new general chat, unrouted.
+    func testUndoSendsTheMessageToAGeneralChatThatIsNotRouted() async throws {
+        let context = try makeContext()
+        let general = makeChat(HermesOfflineWire(rows: []), target: .new(profile: "default"))
+        await general.model.loadMessages(modelContext: context)
+        let bridge = BridgeLog()
+        let undone = expectation(description: "the box hears of the undo")
+        JarvisBotRouter.testBridge = { route, body in
+            bridge.calls.append((route, try JSONDecoder().decode(BotJSON.self, from: body)))
+            if route == "route/undo" { undone.fulfill() }
+            return (200, Data(#"{"profile": "ios", "confidence": 0.95, "reason": null, "title": "iOS Builder"}"#.utf8))
+        }
+        defer { JarvisBotRouter.testBridge = nil }
+        _ = await general.model.sendMessage("Fix my widget")
+        let routed = try XCTUnwrap(general.model.routedHermesChat)
+        XCTAssertEqual(routed.routeChatID, bridge.calls.first?.1["chat_id"].text)
+        XCTAssertEqual(bridge.calls.first?.1["attachments"], .bool(false))
+
+        let wire = HermesOfflineWire(rows: [])
+        let specialist = makeChat(wire, target: routed.target)
+        specialist.model.queueFirstHermesPrompt(routed.firstPrompt, notice: routed.openingNotice, routeChatID: routed.routeChatID)
+        await specialist.model.loadMessages(modelContext: context)
+        let undo = try XCTUnwrap(specialist.model.routeUndo)
+        XCTAssertEqual(specialist.model.messages.first { $0.messageId == undo.noticeID }?.content, "Opened in iOS Builder")
+
+        await specialist.model.undoRoute()
+        await fulfillment(of: [undone], timeout: 5)
+        XCTAssertEqual(bridge.calls.map(\.0), ["route", "route/undo"])
+        XCTAssertEqual(bridge.calls.last?.1["chat_id"].text, routed.routeChatID)
+        XCTAssertTrue(wire.methods.contains("session.interrupt"), "the specialist stops")
+        XCTAssertNil(specialist.model.routeUndo)
+        let back = try XCTUnwrap(specialist.model.routedHermesChat)
+        XCTAssertEqual(back.target, .new(profile: "default"))
+        XCTAssertEqual(back.firstPrompt, "Fix my widget")
+        XCTAssertNil(back.routeChatID)
+
+        let again = HermesOfflineWire(rows: [])
+        let chat = makeChat(again, target: back.target)
+        chat.model.queueFirstHermesPrompt(back.firstPrompt, notice: back.openingNotice, routeChatID: back.routeChatID)
+        await chat.model.loadMessages(modelContext: context)
+        XCTAssertTrue(again.methods.contains("prompt.submit"))
+        XCTAssertEqual(bridge.calls.count, 2, "the box is not asked again")
+    }
+
+    /// Anything more sent in the specialist's chat settles the move: Undo is gone.
+    func testUndoLeavesWithTheNextMessage() async throws {
+        let context = try makeContext()
+        let chat = makeChat(HermesOfflineWire(rows: []), target: .new(profile: "ios"))
+        chat.model.queueFirstHermesPrompt("Fix my widget", notice: "Opened in iOS Builder", routeChatID: "c1")
+        await chat.model.loadMessages(modelContext: context)
+        XCTAssertNotNil(chat.model.routeUndo)
+        _ = await chat.model.sendMessage("And its icon")
+        XCTAssertNil(chat.model.routeUndo)
+    }
+
+    /// "Continue with <specialist>": the box gets this chat's stored key, the role and the brief,
+    /// and its seed is the new chat's first message. This chat keeps a note and sends nothing.
+    func testContinueOpensTheSpecialistWithTheBoxsSeed() async throws {
+        let context = try makeContext()
+        let wire = HermesOfflineWire(rows: [row(1, "user", "Hi"), row(2, "assistant", "Hello.")])
+        let chat = makeChat(wire)
+        await chat.model.loadMessages(modelContext: context)
+        let bridge = BridgeLog()
+        JarvisBotRouter.testBridge = { route, body in
+            bridge.calls.append((route, try JSONDecoder().decode(BotJSON.self, from: body)))
+            return (200, Data(#"{"profile": "ios", "title": "iOS Builder", "seed_message": "Continue here."}"#.utf8))
+        }
+        defer { JarvisBotRouter.testBridge = nil }
+
+        let done = await chat.model.continueInSpecialist(continuation)
+        XCTAssertTrue(done)
+        XCTAssertEqual(bridge.calls.map(\.0), ["continue"])
+        XCTAssertEqual(bridge.calls.first?.1, .object(["chat_id": .string("tip"), "to_role": .string("ios"),
+                                                       "brief": .string("Fix the widget")]))
+        let opened = try XCTUnwrap(chat.model.continuedHermesChat)
+        XCTAssertEqual(opened.target, .new(profile: "ios"))
+        XCTAssertEqual(opened.firstPrompt, "Continue here.")
+        XCTAssertEqual(chat.model.messages.last?.content, "Continued in iOS Builder")
+        XCTAssertFalse(wire.methods.contains("prompt.submit"))
+    }
+
+    /// A box that cannot continue a chat gets the button's label as the next message, as today;
+    /// one that fails leaves the button to tap again.
+    func testContinueOnABoxThatCannotSendsTheLabel() async throws {
+        let context = try makeContext()
+        let wire = HermesOfflineWire(rows: [row(1, "user", "Hi"), row(2, "assistant", "Hello.")])
+        let chat = makeChat(wire)
+        await chat.model.loadMessages(modelContext: context)
+        defer { JarvisBotRouter.testBridge = nil }
+
+        JarvisBotRouter.testBridge = { _, _ in (500, Data()) }
+        let failed = await chat.model.continueInSpecialist(continuation)
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(chat.model.sendErrorMessage)
+        XCTAssertFalse(wire.methods.contains("prompt.submit"))
+
+        JarvisBotRouter.testBridge = { _, _ in (404, Data()) }
+        let sent = await chat.model.continueInSpecialist(continuation)
+        XCTAssertTrue(sent)
+        XCTAssertNil(chat.model.continuedHermesChat)
+        XCTAssertEqual(chat.model.messages.last?.content, "Continue with iOS Builder")
+    }
+
+    private var continuation: RichContinuation.Request {
+        RichContinuation.Request(role: "ios", label: "Continue with iOS Builder", brief: "Fix the widget")
+    }
+
+    @MainActor private final class BridgeLog {
+        var calls: [(String, BotJSON)] = []
+    }
+
     /// A silent box keeps the routing state up for the whole wait, then the send
     /// proceeds in place: the state never outlives the routing window.
     func testASilentClassifierShowsRoutingUntilTheSendProceeds() async throws {
@@ -1244,6 +1356,8 @@ import XCTest
             return BotFixtureWire.replay(latest: 0)
         case "prompt.submit":
             return .object(["status": .string("streaming")])
+        case "session.interrupt":
+            return .object(["status": .string("interrupted")])
         case "session.create":
             return .object(["stored_session_id": .string(tip), "session_id": .string("runtime")])
         default: throw BotFailure.unsupported

@@ -20,8 +20,8 @@ enum JarvisBotRouting {
     /// A guess below this keeps the chat general.
     static let minimumConfidence = 0.7
     /// The first message waits at most this long for the box, then goes out as general. The
-    /// box answers in two to five seconds (both classifiers run at once, keywords as a fallback).
-    static let timeout: Duration = .seconds(8)
+    /// box's own limit is four seconds.
+    static let timeout: Duration = .milliseconds(4500)
 
     static func routes(profile: String) -> Bool { profile == generalProfile }
 
@@ -49,38 +49,99 @@ enum JarvisBotRouting {
     }
 }
 
-/// `POST /bridge/route` on the JARVIS push bridge, signed with the app's native Bearer
-/// (`JarvisVoiceAuth`). Any failure, the timeout included, is no route: the chat stays general.
+/// What the box answers to a tapped "Continue with <specialist>" button.
+enum JarvisContinuation: Equatable, Sendable {
+    /// Open a new chat in `profile` and send `seed` as its first message.
+    case open(profile: String, title: String, seed: String)
+    /// The box has no such route, has it switched off, or knows no such specialist.
+    case unavailable
+    /// No usable answer: the network, or the box failing.
+    case failed
+}
+
+/// The JARVIS push bridge's `/bridge/route`, `/bridge/route/undo` and `/bridge/continue`, signed
+/// with the app's native Bearer (`JarvisVoiceAuth`). For a route any failure, the timeout
+/// included, is no route: the chat stays general.
 @MainActor
 enum JarvisBotRouter {
     /// Tests stand in for `/bridge/route` here; nil (the default) asks the box.
     nonisolated(unsafe) static var testHook: (@MainActor (String, String) async -> JarvisBotRoute?)?
+    /// Tests answer any of the three here, path and JSON body to status and reply.
+    nonisolated(unsafe) static var testBridge: (@MainActor (String, Data) async throws -> (Int, Data))?
 
-    static func route(_ text: String, current: String) async -> JarvisBotRoute? {
+    /// `chatID` names the new chat to the box, which keeps one decision for it and can undo it.
+    static func route(_ text: String, current: String, chatID: String = UUID().uuidString.lowercased(),
+                      hasAttachments: Bool = false) async -> JarvisBotRoute? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if let testHook { return await testHook(trimmed, current) }
-        guard JarvisBotRouting.asksTheBox(at: JarvisServer.address) else { return nil }
+        guard reachesTheBox else { return nil }
         do {
-            return try await withTimeout(JarvisBotRouting.timeout) { try await request(trimmed, current: current) }
+            let body = try JSONSerialization.data(withJSONObject: [
+                "text": trimmed, "profile": current, "chat_id": chatID, "attachments": hasAttachments
+            ] as [String: Any])
+            let (status, data) = try await withTimeout(JarvisBotRouting.timeout) { try await post("route", body) }
+            guard (200...299).contains(status) else { throw URLError(.badServerResponse) }
+            return try JSONDecoder().decode(JarvisBotRoute.self, from: data)
         } catch {
             JarvisClientLog.record("route", "no route (\(type(of: error))); the chat stays on \(current)", path: "/bridge/route")
             return nil
         }
     }
 
-    private static func request(_ text: String, current: String) async throws -> JarvisBotRoute {
+    /// Tells the box its move of the chat it knows as `chatID` was wrong. The chat moves back
+    /// whatever it says, so a failure is only logged.
+    static func undo(chatID: String) async {
+        guard reachesTheBox else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["chat_id": chatID])
+            let (status, _) = try await withTimeout(.seconds(10)) { try await post("route/undo", body) }
+            guard (200...299).contains(status) else { throw URLError(.badServerResponse) }
+        } catch {
+            JarvisClientLog.record("route", "undo not recorded (\(type(of: error)))", path: "/bridge/route/undo")
+        }
+    }
+
+    private struct ContinueReply: Decodable {
+        let profile: String
+        let title: String?
+        let seedMessage: String
+        enum CodingKeys: String, CodingKey { case profile, title, seedMessage = "seed_message" }
+    }
+
+    /// Hands the chat stored as `chatID` over to `role`, with `brief` as what it needs to know.
+    static func continueIn(role: String, brief: String, chatID: String) async -> JarvisContinuation {
+        guard reachesTheBox else { return .unavailable }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["chat_id": chatID, "to_role": role, "brief": brief])
+            let (status, data) = try await withTimeout(.seconds(10)) { try await post("continue", body) }
+            if [404, 422, 503].contains(status) { return .unavailable }
+            guard (200...299).contains(status) else { throw URLError(.badServerResponse) }
+            let reply = try JSONDecoder().decode(ContinueReply.self, from: data)
+            guard !reply.profile.isEmpty, !reply.seedMessage.isEmpty else { throw URLError(.cannotParseResponse) }
+            let title = reply.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return .open(profile: reply.profile, title: title.isEmpty ? reply.profile : title, seed: reply.seedMessage)
+        } catch {
+            JarvisClientLog.record("route", "continue failed (\(type(of: error)))", path: "/bridge/continue")
+            return .failed
+        }
+    }
+
+    private static var reachesTheBox: Bool {
+        testBridge != nil || JarvisBotRouting.asksTheBox(at: JarvisServer.address)
+    }
+
+    private static func post(_ route: String, _ body: Data) async throws -> (Int, Data) {
+        if let testBridge { return try await testBridge(route, body) }
         let token = try await JarvisVoiceAuth.shared.validAccessToken()
-        var request = URLRequest(postTo: JarvisServer.address.appendingPathComponent("bridge/route"))
+        var request = URLRequest(postTo: JarvisServer.address.appendingPathComponent("bridge/\(route)"))
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "profile": current])
+        request.httpBody = body
         request.timeoutInterval = 10
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode, (200...299).contains(status) else {
-            throw URLError(.badServerResponse)
-        }
-        return try JSONDecoder().decode(JarvisBotRoute.self, from: data)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
+        return (status, data)
     }
 
     private static func withTimeout<T: Sendable>(_ limit: Duration,

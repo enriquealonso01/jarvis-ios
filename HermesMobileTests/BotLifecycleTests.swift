@@ -62,7 +62,6 @@ import XCTest
         await creator.create()
 
         XCTAssertEqual(wire.calls.map(\.0), ["profiles.create", "profiles.configure", "session.list", "session.create", "session.title"])
-        XCTAssertEqual(wire.platformNotes, ["home-hunter after session.list"], "The new bot's note is kept before its chat is made (#1278)")
         let create = wire.calls[0].1
         XCTAssertEqual(create["name"], .string("home-hunter"))
         XCTAssertEqual(create["description"], .string("Finds apartments"))
@@ -455,9 +454,6 @@ import XCTest
     var sessionCreate: (([String: BotJSON]) throws -> BotJSON)?
     var title: (([String: BotJSON]) throws -> BotJSON)?
     var calls: [(String, [String: BotJSON])] = []
-    /// Each `keepPlatformNote`'s Profile, with the last call sent before it.
-    var platformNotes: [String] = []
-    func keepPlatformNote(profile: String) async { platformNotes.append("\(profile) after \(calls.last?.0 ?? "nothing")") }
     var onCall: ((String) -> Void)?
     var holdsCreate = false
     private var held: [CheckedContinuation<Void, Never>] = []

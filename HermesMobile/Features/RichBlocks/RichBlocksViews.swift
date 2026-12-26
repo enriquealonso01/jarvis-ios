@@ -41,19 +41,24 @@ public struct RichBlocksView: View {
     /// The chat's send path: buttons, poll votes and form submissions reach
     /// JARVIS as the user's next message through it.
     public var onSend: ((String) -> Void)? = nil
+    /// Opens the specialist a `RichContinuation` button names; true once it has. Nil sends the
+    /// button's label like any other.
+    public var onContinue: ((RichContinuation.Request) async -> Bool)? = nil
 
     public init(blocks: [RichBlock],
                 messageID: String,
                 interactions: RichInteractionStore,
                 onAction: ((String, RichBlockAction) -> Void)? = nil,
                 onFormSubmit: ((String, [String: String]) -> Void)? = nil,
-                onSend: ((String) -> Void)? = nil) {
+                onSend: ((String) -> Void)? = nil,
+                onContinue: ((RichContinuation.Request) async -> Bool)? = nil) {
         self.blocks = blocks
         self.messageID = messageID
         self.interactions = interactions
         self.onAction = onAction
         self.onFormSubmit = onFormSubmit
         self.onSend = onSend
+        self.onContinue = onContinue
     }
 
     public var body: some View {
@@ -65,7 +70,8 @@ public struct RichBlocksView: View {
                     interactions: interactions,
                     onAction: onAction,
                     onFormSubmit: onFormSubmit,
-                    onSend: onSend)
+                    onSend: onSend,
+                    onContinue: onContinue)
             }
         }
         .accessibilityElement(children: .contain)
@@ -82,6 +88,7 @@ struct RichBlockView: View {
     var onAction: ((String, RichBlockAction) -> Void)?
     var onFormSubmit: ((String, [String: String]) -> Void)?
     var onSend: ((String) -> Void)?
+    var onContinue: ((RichContinuation.Request) async -> Bool)?
 
     @Environment(\.openURL) private var openURL
 
@@ -168,6 +175,14 @@ struct RichBlockView: View {
     private func perform(_ action: RichBlockAction, blockID: String) {
         if let onAction {
             onAction(messageID, action)
+            return
+        }
+        if let onContinue, let request = RichContinuation.request(action, brief: block.fallbackText) {
+            // Locked only once it worked, so a failed one can be tapped again.
+            Task { @MainActor in
+                guard await onContinue(request) else { return }
+                _ = interactions.markActionFired(messageID: messageID, blockID: blockID, actionID: action.id)
+            }
             return
         }
         switch RichActionRouter.route(action) {

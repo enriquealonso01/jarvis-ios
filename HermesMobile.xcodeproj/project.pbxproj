@@ -516,6 +516,7 @@
 		A4770000000000000000D005 /* HermesDelegatedWorkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4770000000000000000D006 /* HermesDelegatedWorkTests.swift */; };
 		A4750000000000000000B0A3 /* BotPendingRequestCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4750000000000000000B0A4 /* BotPendingRequestCard.swift */; };
 		C8780A000000000000000003 /* HermesTurnOutcomeRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8780A000000000000000004 /* HermesTurnOutcomeRow.swift */; };
+		57E7000000000000000A0001 /* HermesMessageQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57E7000000000000000A0002 /* HermesMessageQueue.swift */; };
 		E1139000000000000000A001 /* HermesChatActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1139000000000000000A002 /* HermesChatActivity.swift */; };
 		E1139000000000000000A003 /* HermesPlanViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1139000000000000000A004 /* HermesPlanViews.swift */; };
 		E1141000000000000000A001 /* HermesRequestCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1141000000000000000A002 /* HermesRequestCards.swift */; };
@@ -1303,6 +1304,7 @@
 		A4770000000000000000D006 /* HermesDelegatedWorkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesDelegatedWorkTests.swift; sourceTree = "<group>"; };
 		A4750000000000000000B0A4 /* BotPendingRequestCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Bots/BotPendingRequestCard.swift"; sourceTree = "<group>"; };
 		C8780A000000000000000004 /* HermesTurnOutcomeRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesTurnOutcomeRow.swift; sourceTree = "<group>"; };
+		57E7000000000000000A0002 /* HermesMessageQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesMessageQueue.swift; sourceTree = "<group>"; };
 		E1139000000000000000A002 /* HermesChatActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesChatActivity.swift; sourceTree = "<group>"; };
 		E1139000000000000000A004 /* HermesPlanViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesPlanViews.swift; sourceTree = "<group>"; };
 		E1141000000000000000A002 /* HermesRequestCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HermesRequestCards.swift; sourceTree = "<group>"; };
@@ -2185,6 +2187,7 @@
 					E1011000000000000000A002 /* HermesChatRequests.swift */,
 					E1013000000000000000A002 /* HermesChatSideTasks.swift */,
 					E1139000000000000000A002 /* HermesChatActivity.swift */,
+					57E7000000000000000A0002 /* HermesMessageQueue.swift */,
 					E1139000000000000000A004 /* HermesPlanViews.swift */,
 					E1141000000000000000A002 /* HermesRequestCards.swift */,
 					C8780A000000000000000004 /* HermesTurnOutcomeRow.swift */,
@@ -3239,6 +3242,7 @@
 					E1011000000000000000A001 /* HermesChatRequests.swift in Sources */,
 					E1013000000000000000A001 /* HermesChatSideTasks.swift in Sources */,
 					E1139000000000000000A001 /* HermesChatActivity.swift in Sources */,
+					57E7000000000000000A0001 /* HermesMessageQueue.swift in Sources */,
 					E1139000000000000000A003 /* HermesPlanViews.swift in Sources */,
 					E1141000000000000000A001 /* HermesRequestCards.swift in Sources */,
 					E1036000000000000000A001 /* HermesSlashCommands.swift in Sources */,

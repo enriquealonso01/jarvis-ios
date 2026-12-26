@@ -409,7 +409,13 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
 
     private static func fallbackWords(_ json: String) -> [String] {
         let blocks = (try? JSONDecoder().decode(BotJSON.self, from: Data(json.utf8)))?["blocks"].list ?? []
-        return blocks.compactMap { $0["fallbackText"].text }
+        return blocks.compactMap { block in
+            // A specialist's button carries the hand-over brief there: its label is what to read.
+            let offer = block["props"]["buttons"].list?.first {
+                RichContinuation.role(ofActionID: $0["id"].text ?? "") != nil
+            }
+            return offer?["label"].text ?? block["fallbackText"].text
+        }
     }
 
     /// A note recorded on the Watch, and what to tell it: transcribed on the host, then into a new
@@ -505,6 +511,9 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
                 return (.failed(String(localized: "The note could not be sent.")), chosen)
             }
             return (.sent, chosen)
+        } catch BotFailure.busyElsewhere {
+            JarvisClientLog.record("quickVoice", "prompt.submit refused: busy elsewhere")
+            return (.failed(BotFailure.busyElsewhere.localizedDescription), chosen)
         } catch {
             JarvisClientLog.record("quickVoice", "prompt.submit failed: \(HermesConnectionLog.reason(error))")
             return (.failed(String(localized: "The note could not be sent.")), chosen)

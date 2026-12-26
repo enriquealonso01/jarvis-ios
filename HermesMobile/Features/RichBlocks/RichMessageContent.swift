@@ -70,6 +70,8 @@ enum RichMessageSegments {
 /// Sends a rich block's reply (a button, a poll vote, a form) as the user's next message.
 struct RichReplyAction {
     var send: (String) -> Void = { _ in }
+    /// Opens a new chat with the specialist a "Continue with" button names (`RichContinuation`).
+    var continueIn: ((RichContinuation.Request) async -> Bool)? = nil
     func callAsFunction(_ text: String) { send(text) }
 }
 
@@ -103,7 +105,8 @@ struct RichMessageContent: View {
                     MarkdownRenderer(content: text)
                 case .rich(let blocks, _):
                     RichBlocksView(blocks: blocks, messageID: messageID, interactions: RichInteractionStore.shared,
-                                   onSend: richReply.map { reply in { reply($0) } })
+                                   onSend: richReply.map { reply in { reply($0) } },
+                                   onContinue: richReply?.continueIn)
                 case .widget(let spec, _):
                     JarvisWidgetPreviewCard(spec: spec)
                 }
