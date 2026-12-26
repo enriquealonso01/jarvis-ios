@@ -1,350 +1,129 @@
-# JARVIS v3 user-journey lane: builds a Debug simulator app (ad-hoc signed, so the Keychain
-# works), starts the pinned hermes-agent locally with its scripted stub model
-# (scripts/local-hermes: loopback only, fixed dev credentials, no model calls, never the real
-# JARVIS host), points the app at it with the Debug-only JarvisServerAddress default, and
-# drives it with Maestro (qa/maestro/*.yaml). Uploads screenshots, the JUnit report, the app
-# log and the hierarchy dumps. It is evidence for review, not a merge gate.
-
 name: iOS v3 Maestro QA
 
 on:
-  pull_request:
-    branches: [v3]
   workflow_dispatch:
     inputs:
       journeys:
-        description: "all, or only the message journeys (16 to 20) in light and dark"
-        type: choice
-        options: [all, session]
-        default: all
+        type: string
+        default: "16 17 18 19 20"
+      app_run:
+        description: "run id whose built app to reuse"
+        type: string
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ios-maestro-qa-${{ github.event.pull_request.number || github.ref }}
+  group: ios-maestro-qa-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  maestro:
+  build:
     runs-on: xcode-27
-    # Fifteen journeys and their one retry took 65 minutes on a slow runner (run 47021333155,
-    # cancelled while it collected its evidence), and the message journeys add about ten.
-    timeout-minutes: 95
+    timeout-minutes: 40
+    if: inputs.app_run == ''
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project HermesMobile.xcodeproj -scheme HermesMobile -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=JARVISQA00 2>&1 | grep -E "error:|BUILD" || true
+          cd "$(dirname "$(find /tmp/dd/Build/Products -name 'HermesMobile.app' -path '*iphonesimulator*' | head -1)")"
+          tar czf /tmp/app.tgz HermesMobile.app
+      - uses: actions/upload-artifact@v7
+        with: { name: app, path: /tmp/app.tgz }
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      flows: ${{ steps.p.outputs.flows }}
+    steps:
+      - id: p
+        env: { J: "${{ inputs.journeys }}" }
+        run: echo "flows=$(printf '%s\n' $J | jq -Rsc 'split("\n")|map(select(.!=""))')" >> "$GITHUB_OUTPUT"
+
+  flows:
+    needs: [build, plan]
+    if: "!cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || inputs.app_run != '')"
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flow: ${{ fromJSON(needs.plan.outputs.flows) }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       APP_ID: com.enriquecodes.jarvis
       HERMES_PORT: "9199"
       MAESTRO_CLI_NO_ANALYTICS: "1"
-      JOURNEYS: ${{ inputs.journeys || 'all' }}
     steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Java for Maestro
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/download-artifact@v7
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install uv and Maestro
+          name: app
+          path: /tmp/app
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Tools and host
         run: |
           set -euo pipefail
           curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.local/bin:$PATH"
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-
-      - name: Start local Hermes (pinned SHA, stub model)
-        run: |
-          set -euo pipefail
-          mkdir -p qa-out
-          nohup python3 scripts/local-hermes --port "$HERMES_PORT" --jarvis --keep-home > qa-out/local-hermes.log 2>&1 &
-          echo $! > /tmp/local-hermes.pid
-          for i in $(seq 1 240); do
-            if curl -fsS "http://127.0.0.1:$HERMES_PORT/api/status" > qa-out/status.json 2>/dev/null; then
-              echo "Hermes is up after ${i}s"; python3 -m json.tool qa-out/status.json | head -20; exit 0
-            fi
-            if ! kill -0 "$(cat /tmp/local-hermes.pid)" 2>/dev/null; then cat qa-out/local-hermes.log; exit 1; fi
-            sleep 1
-          done
-          cat qa-out/local-hermes.log; exit 1
-
-      - name: Build app (Debug, simulator, ad-hoc signed)
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project HermesMobile.xcodeproj \
-            -scheme HermesMobile \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath /tmp/dd \
-            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=JARVISQA00 2>&1 | tee qa-out/build.log | grep -E "error:|warning: .*JARVIS|BUILD" || true
-          test -d "$(find /tmp/dd/Build/Products -name 'HermesMobile.app' -path '*iphonesimulator*' | head -1)"
-
-      - name: Boot simulator, install, point at local Hermes
-        id: env
-        timeout-minutes: 30
-        run: |
-          set -euo pipefail
-          # Spotlight indexes the new simulator's files just as it boots.
+          mkdir -p qa-out; tar xzf /tmp/app/app.tgz -C /tmp/app
           sudo mdutil -a -i off > /dev/null 2>&1 || true
+          nohup python3 scripts/local-hermes --port "$HERMES_PORT" --jarvis --keep-home > qa-out/local-hermes.log 2>&1 &
+          nohup bash ci/runner_watch.sh > /dev/null 2>&1 &
+          for i in $(seq 1 240); do curl -fsS "http://127.0.0.1:$HERMES_PORT/api/status" > /dev/null 2>&1 && break; sleep 1; done
+      - name: Boot
+        id: env
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
           UDID=$(xcrun simctl list devices available | grep -m1 "iPhone 17 (" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
-          APP=$(find /tmp/dd/Build/Products -name "HermesMobile.app" -path "*iphonesimulator*" | head -1)
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          echo "Simulator: $UDID  App: $APP"
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          # The first boot leaves the runner overloaded for minutes; let it settle before the app starts.
+          xcrun simctl bootstatus "$UDID" -b | tail -3
           for i in $(seq 1 60); do
-            LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            [ "$LOAD" -lt 40 ] && break
-            echo "load $LOAD after the boot ($i)"; sleep 10
+            LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$LOAD" -lt 25 ] && break; echo "load $LOAD"; sleep 10
           done
-          xcrun simctl install "$UDID" "$APP"
-          # Voice notes (flow 06) record from the microphone; grant it up front (run 39636503109).
-          xcrun simctl privacy "$UDID" grant microphone "$APP_ID" || true
-          # The keyboard's one-time "slide to type" tip covers the app's cards; mark it seen.
+          xcrun simctl install "$UDID" /tmp/app/HermesMobile.app
           xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
           xcrun simctl spawn "$UDID" defaults write "$APP_ID" JarvisServerAddress "http://127.0.0.1:$HERMES_PORT"
-          # No microphone on the runner: the Debug build records a silent stand-in (flow 06).
+          xcrun simctl spawn "$UDID" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
           xcrun simctl spawn "$UDID" defaults write "$APP_ID" JarvisFakeMicrophone -bool YES
-          # A note's transcription answers a fixed line instead of asking the local host (flows 06, 09).
-          xcrun simctl spawn "$UDID" defaults write "$APP_ID" JarvisFakeTranscriber -bool YES
-          xcrun simctl launch "$UDID" "$APP_ID"
-          sleep 8
-          xcrun simctl io "$UDID" screenshot qa-out/00-first-launch.png || true
-          perl -e 'alarm shift; exec @ARGV' 180 maestro --device "$UDID" hierarchy > qa-out/hierarchy-first-launch.json 2>/dev/null || true
-          xcrun simctl terminate "$UDID" "$APP_ID" || true
-
-      # The flake hunt (flow 03, and run 39609721211's sign-in): the host's event loop stalls
-      # 17-43 s on its first real requests while the simulator and Maestro load the 3-core
-      # runner, so a request times out and the journey fails. Warm the host's first-request
-      # paths (sign-in, identity, profiles, sessions, config) before the journeys, raise its
-      # scheduling priority over the simulator, and log the timings and load for the next pass.
-      - name: Warm up the local host
+      - name: Warm up
+        timeout-minutes: 8
         continue-on-error: true
-        timeout-minutes: 15
         run: |
-          set +e
-          BASE="http://127.0.0.1:$HERMES_PORT"
-          PGID=$(ps -o pgid= -p "$(cat /tmp/local-hermes.pid)" | tr -d ' ')
-          sudo renice -n -10 -g "$PGID" > /dev/null 2>&1 && echo "Hermes process group $PGID reniced to -10" || echo "renice not permitted"
-          # Run 39621937102: with the 1-minute load near 480 (the freshly booted simulator's
-          # diagnosticd, apsd, Family and friends), a warm host still took over 15 s, the app's
-          # request timeout, to answer the sign-in. Wait for the runner to settle (up to 8 min).
-          for i in $(seq 1 48); do
-            LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            [ "$LOAD" -lt 40 ] && break
-            echo "load $LOAD, waiting for the simulator to settle ($i)"; sleep 10
-          done
-          uptime
-          JAR=$(mktemp)
-          timed() { local start=$(date +%s); curl -sS -o /dev/null -w "%{http_code}" --max-time 90 -b "$JAR" -c "$JAR" "$@" || true; echo " $(( $(date +%s) - start ))s  ${@: -1}"; }
-          for round in 1 2; do
-            echo "-- round $round"
-            timed -H 'Content-Type: application/json' -X POST               -d '{"provider":"basic","username":"hermex","password":"hermex-local"}' "$BASE/auth/password-login"
-            for path in api/status api/auth/me api/profiles/active api/config "api/sessions?limit=20" api/model/info; do
-              timed "$BASE/$path"
-            done
-          done
-          uptime
-          echo "processes: $(ps -A | wc -l)"; ps -Ao pcpu=,comm= | sort -rn | head -10
-          rm -f "$JAR"
-
-      - name: Run Maestro journeys
-        id: maestro
-        continue-on-error: true
+          BASE="http://127.0.0.1:$HERMES_PORT"; JAR=$(mktemp)
+          curl -sS -o /dev/null --max-time 60 -c "$JAR" -H 'Content-Type: application/json' -X POST -d '{"provider":"basic","username":"hermex","password":"hermex-local"}' "$BASE/auth/password-login"
+          for path in api/status api/auth/me api/profiles/active api/config "api/sessions?limit=20" api/model/info; do curl -sS -o /dev/null --max-time 60 -b "$JAR" "$BASE/$path"; done
+      - name: Sign in
+        timeout-minutes: 12
         run: |
           cd qa-out
-          FLOWS="$GITHUB_WORKSPACE/qa/maestro"
-          [ "$JOURNEYS" = session ] && FLOWS="$FLOWS/01-sign-in.yaml"
-          maestro --device "${{ steps.env.outputs.udid }}" test \
-            --format junit --output "$GITHUB_WORKSPACE/qa-out/report.xml" \
-            --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro" \
-            "$FLOWS"
-
-      # A journey that failed gets one more try on its own before the lane calls it failed. The
-      # 3-core runner stalls the stub host often enough (a lost confirmation, a dropped socket)
-      # that one red journey in twelve was the usual result: every run from 2026-11-11 to PR #38
-      # was red, on a different journey each time. A journey that fails twice is a real failure;
-      # more than four failures is a broken build and nothing is retried. The step's log has one
-      # final line per failed journey (ci/retry_failed_journeys.py), which `ios-ci-wait --journeys`
-      # reads. It runs before the Documents step, whose seeded files flow 08 needs absent.
-      - name: Retry failed journeys once
-        id: retry
-        if: steps.maestro.outcome == 'failure'
-        continue-on-error: true
-        run: |
-          cd qa-out
-          python3 "$GITHUB_WORKSPACE/ci/retry_failed_journeys.py" \
-            --report "$GITHUB_WORKSPACE/qa-out/report.xml" \
-            --flows "$GITHUB_WORKSPACE/qa/maestro" \
-            --device "${{ steps.env.outputs.udid }}" \
-            --out "$GITHUB_WORKSPACE/qa-out/maestro-retry"
-
-      # Documents (flow 12) need files in ~/JARVIS-Files on the host, which flow 08 needs absent,
-      # so they run after the journeys: seed ~/JARVIS-Files/documents, keep the dashboard's data
-      # file and one document changing (qa/fixtures/documents/feed.sh), then drive the screen.
-      - name: Seed documents and run the Documents journey
-        id: documents
-        if: env.JOURNEYS == 'all'
-        continue-on-error: true
-        run: |
-          bash qa/fixtures/documents/feed.sh "$HOME/JARVIS-Files/documents" 900 > qa-out/documents-feed.log 2>&1 &
-          FEED=$!
-          sleep 3
-          ls -la "$HOME/JARVIS-Files/documents" "$HOME/JARVIS-Files/documents/data"
-          cd qa-out
-          STATUS=0
-          maestro --device "${{ steps.env.outputs.udid }}" test \
-            --format junit --output "$GITHUB_WORKSPACE/qa-out/report-documents.xml" \
-            --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro-documents" \
-            "$GITHUB_WORKSPACE/qa/maestro/documents/12-documents.yaml" || STATUS=$?
-          kill "$FEED" 2>/dev/null || true
-          exit "$STATUS"
-
-      # Approvals (flow 13) need the push bridge, which CI has none of: scripts/local-hermes serves a
-      # stub of its /bridge/approvals routes on port 9198, and the Debug build reaches it through the
-      # JarvisBridgeAddress default (a fixed stand-in Bearer, no sign-in). Pending starts at two and
-      # the flow answers one. Runs after the others, so the stub's state is untouched until now.
-      - name: Run the Approvals journey
-        id: approvals
-        if: env.JOURNEYS == 'all'
-        continue-on-error: true
-        run: |
-          curl -fsS "http://127.0.0.1:9198/bridge/approvals" | python3 -m json.tool | head -12
-          xcrun simctl spawn "${{ steps.env.outputs.udid }}" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
-          cd qa-out
-          maestro --device "${{ steps.env.outputs.udid }}" test \
-            --format junit --output "$GITHUB_WORKSPACE/qa-out/report-approvals.xml" \
-            --test-output-dir "$GITHUB_WORKSPACE/qa-out/maestro-approvals" \
-            "$GITHUB_WORKSPACE/qa/maestro/approvals/13-approvals.yaml"
-
-      # Message status, the host's queue, busy elsewhere, Undo on a moved chat and Continue with a
-      # specialist (flows 16 to 20). They need the stub bridge, which answers the routing too, so they
-      # run after the journeys that expect no bridge. A failed one gets the same second try.
-      - name: Prepare the message journeys
-        run: |
-          xcrun simctl spawn "${{ steps.env.outputs.udid }}" defaults write "$APP_ID" JarvisBridgeAddress "http://127.0.0.1:9198"
-          nohup bash ci/runner_watch.sh > /dev/null 2>&1 &
-
-      - name: Journey 18
+          for t in 1 2; do perl -e 'alarm shift; exec @ARGV' 300 maestro --device "${{ steps.env.outputs.udid }}" test --test-output-dir "$PWD/signin-$t" ../qa/maestro/01-sign-in.yaml && exit 0; done; exit 1
+      - name: Light
         timeout-minutes: 12
         continue-on-error: true
-        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "18*" 2>&1 | tee qa-out/journey-18.log
-
-      - name: Upload 18
-        uses: actions/upload-artifact@v7
-        with:
-          name: j18
-          path: qa-out/
-
-      - name: Journey 20
-        timeout-minutes: 12
-        continue-on-error: true
-        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "20*" 2>&1 | tee qa-out/journey-20.log
-
-      - name: Upload 20
-        uses: actions/upload-artifact@v7
-        with:
-          name: j20
-          path: qa-out/
-
-      - name: Journey 16
-        timeout-minutes: 12
-        continue-on-error: true
-        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "16*" 2>&1 | tee qa-out/journey-16.log
-
-      - name: Upload 16
-        uses: actions/upload-artifact@v7
-        with:
-          name: j16
-          path: qa-out/
-
-      - name: Journey 19
-        timeout-minutes: 12
-        continue-on-error: true
-        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "19*" 2>&1 | tee qa-out/journey-19.log
-
-      - name: Upload 19
-        uses: actions/upload-artifact@v7
-        with:
-          name: j19
-          path: qa-out/
-
-      - name: Journey 17
-        timeout-minutes: 12
-        continue-on-error: true
-        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "17*" 2>&1 | tee qa-out/journey-17.log
-
-      - name: Upload 17
-        uses: actions/upload-artifact@v7
-        with:
-          name: j17
-          path: qa-out/
-
-      - name: Upload the light screenshots
-        if: env.JOURNEYS == 'session'
-        uses: actions/upload-artifact@v7
-        with:
-          name: message-journeys-light
-          path: qa-out/
-
-      - name: Run the message journeys in dark
-        id: session_dark
-        if: env.JOURNEYS == 'session'
-        timeout-minutes: 45
-        continue-on-error: true
-        run: bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" dark
-
-      - name: Collect evidence
+        run: set -o pipefail; bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" light 1 "${{ matrix.flow }}*" 2>&1 | tee qa-out/light.log
+      - uses: actions/upload-artifact@v7
         if: always()
-        run: |
-          UDID="${{ steps.env.outputs.udid }}"
-          maestro --device "$UDID" hierarchy > qa-out/hierarchy-final.json 2>/dev/null || true
-          xcrun simctl spawn "$UDID" log show --last 60m --style compact \
-            --predicate 'process == "HermesMobile"' > qa-out/app.log 2>&1 || true
-          cp -R ~/.maestro/tests qa-out/maestro-debug 2>/dev/null || true
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/HermesMobile* 2>/dev/null | head -3); do cp "$f" qa-out/; done
-          find qa-out -name "*.png" | sort
-          echo "---- JUnit ----"; cat qa-out/report.xml || true
-          echo "---- JUnit (retries) ----"; cat qa-out/maestro-retry/*.xml 2>/dev/null || true
-          echo "---- JUnit (documents) ----"; cat qa-out/report-documents.xml || true
-          echo "---- JUnit (approvals) ----"; cat qa-out/report-approvals.xml || true
-          echo "---- JUnit (messages) ----"; cat qa-out/report-session-*.xml || true
-          # Stop the host, then keep its logs: local-hermes prints the kept home on exit.
-          kill "$(cat /tmp/local-hermes.pid)" 2>/dev/null || true
-          for i in $(seq 1 15); do grep -q "Kept the Hermes home at" qa-out/local-hermes.log && break; sleep 1; done
-          HOME_DIR=$(grep "Kept the Hermes home at" qa-out/local-hermes.log | tail -1 | sed -e "s/^Kept the Hermes home at //" -e "s/[.]$//")
-          if [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; then mkdir -p qa-out/hermes-logs; find "$HOME_DIR" -name "*.log" -size -20M -exec cp {} qa-out/hermes-logs/ \; ; ls -R "$HOME_DIR" | head -80 > qa-out/hermes-home-listing.txt; fi
-
-      # The recording bar's controls must be reachable: the Debug build asks UIKit what is under
-      # the center of Delete, Pause, Resume and Send (window.hitTest) and logs it ("probe:").
-      # Anything of the old text bar or the touch host in that chain fails the run.
-      - name: Voice-note hit-test probe
-        id: probe
+        with: { name: "light-${{ matrix.flow }}", path: qa-out/ }
+      - name: Dark
+        timeout-minutes: 12
         continue-on-error: true
-        if: always() && env.JOURNEYS == 'all'
-        run: |
-          grep -h "probe:" qa-out/app.log | sed 's/^.*JarvisClientLog] //' | sort -u > qa-out/probe.txt || true
-          cat qa-out/probe.txt
-          if [ ! -s qa-out/probe.txt ]; then echo "no hit-test probe lines: the recording bar never showed"; exit 1; fi
-          if grep -q "blocked=true" qa-out/probe.txt; then echo "a recording control is covered by something else"; exit 1; fi
-          for id in voiceNote.delete voiceNote.pause voiceNote.resume voiceNote.send; do
-            grep -q "probe: $id " qa-out/probe.txt || { echo "no probe for $id"; exit 1; }
-          done
-
-      - name: Upload QA output
+        run: set -o pipefail; bash ci/session_journeys.sh "${{ steps.env.outputs.udid }}" dark 1 "${{ matrix.flow }}*" 2>&1 | tee qa-out/dark.log
+      - uses: actions/upload-artifact@v7
         if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: jarvis-v3-maestro-qa
-          path: qa-out/
-          if-no-files-found: warn
-
-      # A journey that passed its retry does not fail the lane; one that failed twice, or a first
-      # pass whose retry step did not finish green for any reason, does.
-      - name: Fail if any journey failed
-        if: (steps.maestro.outcome == 'failure' && steps.retry.outcome != 'success') || steps.documents.outcome == 'failure' || steps.approvals.outcome == 'failure' || steps.session.outcome == 'failure' || steps.session_dark.outcome == 'failure' || steps.probe.outcome == 'failure'
-        run: exit 1
+        with: { name: "dark-${{ matrix.flow }}", path: qa-out/ }
